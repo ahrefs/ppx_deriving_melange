@@ -36,7 +36,7 @@ let output_type_variable_names type_decl =
   take (List.length input_names) 0
 
 let type_of_decl type_decl =
-  let loc = type_decl.ptype_loc in
+  point_generated_code_at type_decl.ptype_loc @@ fun loc ->
   let type_name = type_decl.ptype_name in
   let input_typ = core_type_of_type_decl type_decl in
   let output_names = output_type_variable_names type_decl in
@@ -70,9 +70,9 @@ let map_expr_of_payload_lid loc typ = function
     Location.raise_errorf ~loc "deriving.map doesn't support payload type %s" (format_type_for_error typ)
 
 let rec map_expr_of_core_type typ =
-  let loc = typ.ptyp_loc in
+  point_generated_code_at typ.ptyp_loc @@ fun loc ->
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.map doesn't support payload type %s" (format_type_for_error typ)
+    Location.raise_errorf ~loc:typ.ptyp_loc "deriving.map doesn't support payload type %s" (format_type_for_error typ)
   in
   match free_type_variables typ with
   | [] -> [%expr fun x -> x]
@@ -117,10 +117,12 @@ and map_expr_of_type_constructor loc typ type_path type_args =
   | false, Lapply (_left_path, _right_path), _type_args -> raise_unsupported typ
 
 and list_map element_typ =
+  let loc = !default_loc in
   let element_map = map_expr_of_core_type element_typ in
   [%expr List.map [%e element_map]]
 
 and option_map element_typ =
+  let loc = !default_loc in
   let element_map = map_expr_of_core_type element_typ in
   [%expr
     fun x ->
@@ -129,10 +131,12 @@ and option_map element_typ =
       | Some a -> Some ([%e element_map] a)]
 
 and array_map element_typ =
+  let loc = !default_loc in
   let element_map = map_expr_of_core_type element_typ in
   [%expr Array.map [%e element_map]]
 
 and result_map ok_typ error_typ =
+  let loc = !default_loc in
   let ok_map = map_expr_of_core_type ok_typ in
   let error_map = map_expr_of_core_type error_typ in
   [%expr
@@ -148,7 +152,7 @@ and tuple_map tuple_types =
       (fun typ expression -> Exp.apply (map_expr_of_core_type typ) [ Nolabel, expression ])
       tuple_types expressions
   in
-  Exp.fun_ Nolabel None pattern (Exp.tuple mapped_elements)
+  build_fun_with_parameter_location Nolabel None pattern (Exp.tuple mapped_elements)
 
 and raise_unsupported_polyvariant_rtag ~loc ~is_constant ~payload_types =
   match is_constant, payload_types with
@@ -164,6 +168,7 @@ and raise_unsupported_polyvariant_inherit ~loc =
   Location.raise_errorf ~loc "deriving.map doesn't support inherited polymorphic variant rows"
 
 and polyvariant_case field =
+  point_generated_code_at field.prf_loc @@ fun _loc ->
   match field.prf_desc with
   | Rtag (label, true, []) -> Exp.case (Pat.variant label.txt None) (Exp.variant label.txt None)
   | Rtag (label, false, [ payload_type ]) ->
@@ -176,10 +181,12 @@ and polyvariant_case field =
   | Rinherit _row_type -> raise_unsupported_polyvariant_inherit ~loc:field.prf_loc
 
 and polyvariant_map fields =
+  let loc = !default_loc in
   let cases = List.map polyvariant_case fields in
-  Exp.fun_ Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
+  build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
 
 let record_field_mapping field_decl =
+  point_generated_code_at field_decl.pld_loc @@ fun _loc ->
   let field_name = field_decl.pld_name in
   let field_lid = mkloc (Lident field_name.txt) field_name.loc in
   ( field_lid,
@@ -189,7 +196,7 @@ let record_field_mapping field_decl =
 
 let expr_of_record fields =
   let mapped_fields = List.map record_field_mapping fields in
-  Exp.fun_ Nolabel None (pvar "x") (Exp.record mapped_fields None)
+  build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.record mapped_fields None)
 
 let constructor_payload_expr mapped_arguments =
   match mapped_arguments with
@@ -198,6 +205,7 @@ let constructor_payload_expr mapped_arguments =
   | _first_argument :: _second_argument :: _remaining_arguments -> Some (Exp.tuple mapped_arguments)
 
 let constructor_case constructor =
+  point_generated_code_at constructor.pcd_loc @@ fun _loc ->
   let constructor_lid = lid_of_string constructor.pcd_name.txt in
   match constructor.pcd_args with
   | Pcstr_tuple payload_types ->
@@ -216,6 +224,7 @@ let constructor_case constructor =
     let mapped_fields =
       List.map
         (fun field_decl ->
+          point_generated_code_at field_decl.pld_loc @@ fun _loc ->
           let field_name = field_decl.pld_name in
           let field_lid = mkloc (Lident field_name.txt) field_name.loc in
           ( field_lid,
@@ -227,8 +236,9 @@ let constructor_case constructor =
     Exp.case pattern (Exp.construct constructor_lid (Some (Exp.record mapped_fields None)))
 
 let expr_of_variant constructors =
+  let loc = !default_loc in
   let cases = List.map constructor_case constructors in
-  Exp.fun_ Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
+  build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
 
 let str_of_type ~deriver
   ({
@@ -239,20 +249,21 @@ let str_of_type ~deriver
      ptype_private = _type_private;
      ptype_manifest;
      ptype_attributes = _type_attributes;
-     ptype_loc = loc;
+     ptype_loc = type_loc;
    } as type_decl) =
+  point_generated_code_at type_loc @@ fun _loc ->
   let map_exp =
     match ptype_kind, ptype_manifest with
     | Ptype_variant constructors, _type_manifest -> expr_of_variant constructors
     | Ptype_record record_fields, _type_manifest -> expr_of_record record_fields
-    | Ptype_abstract, None -> Location.raise_errorf ~loc "deriving.%s doesn't support abstract types" deriver
+    | Ptype_abstract, None -> Location.raise_errorf ~loc:type_loc "deriving.%s doesn't support abstract types" deriver
     | Ptype_abstract, Some manifest_type -> map_expr_of_core_type manifest_type
-    | Ptype_open, _type_manifest -> Location.raise_errorf ~loc "deriving.%s doesn't support open types" deriver
+    | Ptype_open, _type_manifest -> Location.raise_errorf ~loc:type_loc "deriving.%s doesn't support open types" deriver
   in
   let map_exp =
     List.fold_right
       (fun (type_param, _variance_and_injectivity) acc ->
-        Exp.fun_ Nolabel None (pvar (type_parameter_map_name type_param)) acc)
+        build_fun_with_parameter_location Nolabel None (pvar (type_parameter_map_name type_param)) acc)
       ptype_params map_exp
   in
   [
@@ -262,11 +273,14 @@ let str_of_type ~deriver
       map_exp;
   ]
 
-let sig_of_type type_decl = [ Sig.value (Val.mk (mknoloc (map_name type_decl)) (type_of_decl type_decl)) ]
+let sig_of_type type_decl =
+  point_generated_code_at type_decl.ptype_loc @@ fun _loc ->
+  [ Sig.value (Val.mk (mknoloc (map_name type_decl)) (type_of_decl type_decl)) ]
 
 let str_type_decl ~deriver =
   Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt (rec_flag, type_decls) ->
     reject_nonrec_type_declarations ~deriver ~ctxt rec_flag;
+    point_generated_code_at (Expansion_context.Deriver.derived_item_loc ctxt) @@ fun loc ->
     [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver) type_decls)) ])
 
 let sig_type_decl =

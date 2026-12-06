@@ -3,13 +3,21 @@ open Parsetree
 open Ast_helper
 open Ast_builder.Default
 
-let loc = !default_loc
 let mkloc txt loc = { txt; loc }
 let mknoloc txt = mkloc txt !default_loc
 let pvar name = Pat.var (mknoloc name)
 let lid_of_string s = mknoloc (Longident.parse s)
 
+(* Runs [build] so the code it makes points at [location], e.g. a record field, marked as generated. *)
+let point_generated_code_at location build =
+  let loc = { location with loc_ghost = true } in
+  with_default_loc loc (fun () -> build loc)
+
+(* Builds [fun pattern -> body] with the parameter at the current location, not at _none_. *)
+let build_fun_with_parameter_location label default pattern body = Exp.fun_ ~loc:!default_loc label default pattern body
+
 let warning_attribute message =
+  let loc = !default_loc in
   {
     attr_name = mkloc "ocaml.warning" loc;
     attr_payload = PStr [ pstr_eval ~loc (estring ~loc message) [] ];

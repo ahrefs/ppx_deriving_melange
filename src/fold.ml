@@ -33,7 +33,7 @@ let accumulator_type_variable_name type_decl =
   pick 0
 
 let type_of_decl type_decl =
-  let loc = type_decl.ptype_loc in
+  point_generated_code_at type_decl.ptype_loc @@ fun loc ->
   let input_typ = core_type_of_type_decl type_decl in
   let accumulator_typ = Typ.var (accumulator_type_variable_name type_decl) in
   let base_type = [%type: [%t accumulator_typ] -> [%t input_typ] -> [%t accumulator_typ]] in
@@ -65,6 +65,7 @@ let fold_expr_of_payload_lid loc typ = function
 (* Each expression evaluates to the accumulator after folding one value;
    chaining threads the result into the next fold in lexical order. *)
 let rec chain_folds folds =
+  let loc = !default_loc in
   match folds with
   | [] -> [%expr acc]
   | [ single_fold ] -> single_fold
@@ -74,9 +75,9 @@ let rec chain_folds folds =
       [%e chain_folds remaining_folds]]
 
 let rec fold_expr_of_core_type typ =
-  let loc = typ.ptyp_loc in
+  point_generated_code_at typ.ptyp_loc @@ fun loc ->
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.fold doesn't support payload type %s" (format_type_for_error typ)
+    Location.raise_errorf ~loc:typ.ptyp_loc "deriving.fold doesn't support payload type %s" (format_type_for_error typ)
   in
   match free_type_variables typ with
   | [] -> [%expr fun acc _ -> acc]
@@ -121,10 +122,12 @@ and fold_expr_of_type_constructor loc typ type_path type_args =
   | false, Lapply (_left_path, _right_path), _type_args -> raise_unsupported typ
 
 and list_fold element_typ =
+  let loc = !default_loc in
   let element_fold = fold_expr_of_core_type element_typ in
   [%expr List.fold_left [%e element_fold]]
 
 and option_fold element_typ =
+  let loc = !default_loc in
   let element_fold = fold_expr_of_core_type element_typ in
   [%expr
     fun acc x ->
@@ -133,10 +136,12 @@ and option_fold element_typ =
       | Some a -> [%e element_fold] acc a]
 
 and array_fold element_typ =
+  let loc = !default_loc in
   let element_fold = fold_expr_of_core_type element_typ in
   [%expr Array.fold_left [%e element_fold]]
 
 and result_fold ok_typ error_typ =
+  let loc = !default_loc in
   let ok_fold = fold_expr_of_core_type ok_typ in
   let error_fold = fold_expr_of_core_type error_typ in
   [%expr
@@ -146,13 +151,15 @@ and result_fold ok_typ error_typ =
       | Error b -> [%e error_fold] acc b]
 
 and tuple_fold tuple_types =
+  let loc = !default_loc in
   let pattern, expressions = tuple_bindings "a" tuple_types in
   let folds =
     List.map2
       (fun typ expression -> Exp.apply (fold_expr_of_core_type typ) [ Nolabel, [%expr acc]; Nolabel, expression ])
       tuple_types expressions
   in
-  Exp.fun_ Nolabel None (pvar "acc") (Exp.fun_ Nolabel None pattern (chain_folds folds))
+  build_fun_with_parameter_location Nolabel None (pvar "acc")
+    (build_fun_with_parameter_location Nolabel None pattern (chain_folds folds))
 
 and raise_unsupported_polyvariant_rtag ~loc ~is_constant ~payload_types =
   match is_constant, payload_types with
@@ -169,6 +176,7 @@ and raise_unsupported_polyvariant_inherit ~loc =
   Location.raise_errorf ~loc "deriving.fold doesn't support inherited polymorphic variant rows"
 
 and polyvariant_case field =
+  point_generated_code_at field.prf_loc @@ fun loc ->
   match field.prf_desc with
   | Rtag (label, true, []) -> Exp.case (Pat.variant label.txt None) [%expr acc]
   | Rtag (label, false, [ payload_type ]) ->
@@ -181,10 +189,13 @@ and polyvariant_case field =
   | Rinherit _row_type -> raise_unsupported_polyvariant_inherit ~loc:field.prf_loc
 
 and polyvariant_fold fields =
+  let loc = !default_loc in
   let cases = List.map polyvariant_case fields in
-  Exp.fun_ Nolabel None (pvar "acc") (Exp.fun_ Nolabel None (pvar "x") (Exp.match_ [%expr x] cases))
+  build_fun_with_parameter_location Nolabel None (pvar "acc")
+    (build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.match_ [%expr x] cases))
 
 let record_field_fold field_decl =
+  point_generated_code_at field_decl.pld_loc @@ fun loc ->
   let field_name = field_decl.pld_name in
   let field_lid = mkloc (Lident field_name.txt) field_name.loc in
   Exp.apply
@@ -193,9 +204,11 @@ let record_field_fold field_decl =
 
 let expr_of_record fields =
   let folds = List.map record_field_fold fields in
-  Exp.fun_ Nolabel None (pvar "acc") (Exp.fun_ Nolabel None (pvar "x") (chain_folds folds))
+  build_fun_with_parameter_location Nolabel None (pvar "acc")
+    (build_fun_with_parameter_location Nolabel None (pvar "x") (chain_folds folds))
 
 let constructor_case constructor =
+  point_generated_code_at constructor.pcd_loc @@ fun loc ->
   match constructor.pcd_args with
   | Pcstr_tuple payload_types ->
     let pattern = constructor_pattern constructor.pcd_name.txt (payload_pattern "a" payload_types) in
@@ -214,6 +227,7 @@ let constructor_case constructor =
     let folds =
       List.map
         (fun field_decl ->
+          point_generated_code_at field_decl.pld_loc @@ fun loc ->
           Exp.apply
             (fold_expr_of_core_type field_decl.pld_type)
             [ Nolabel, [%expr acc]; Nolabel, Exp.ident (lid_of_string ("a_" ^ field_decl.pld_name.txt)) ])
@@ -222,8 +236,10 @@ let constructor_case constructor =
     Exp.case pattern (chain_folds folds)
 
 let expr_of_variant constructors =
+  let loc = !default_loc in
   let cases = List.map constructor_case constructors in
-  Exp.fun_ Nolabel None (pvar "acc") (Exp.fun_ Nolabel None (pvar "x") (Exp.match_ [%expr x] cases))
+  build_fun_with_parameter_location Nolabel None (pvar "acc")
+    (build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.match_ [%expr x] cases))
 
 let str_of_type ~deriver
   ({
@@ -234,20 +250,21 @@ let str_of_type ~deriver
      ptype_private = _type_private;
      ptype_manifest;
      ptype_attributes = _type_attributes;
-     ptype_loc = loc;
+     ptype_loc = type_loc;
    } as type_decl) =
+  point_generated_code_at type_loc @@ fun _loc ->
   let fold_exp =
     match ptype_kind, ptype_manifest with
     | Ptype_variant constructors, _type_manifest -> expr_of_variant constructors
     | Ptype_record record_fields, _type_manifest -> expr_of_record record_fields
-    | Ptype_abstract, None -> Location.raise_errorf ~loc "deriving.%s doesn't support abstract types" deriver
+    | Ptype_abstract, None -> Location.raise_errorf ~loc:type_loc "deriving.%s doesn't support abstract types" deriver
     | Ptype_abstract, Some manifest_type -> fold_expr_of_core_type manifest_type
-    | Ptype_open, _type_manifest -> Location.raise_errorf ~loc "deriving.%s doesn't support open types" deriver
+    | Ptype_open, _type_manifest -> Location.raise_errorf ~loc:type_loc "deriving.%s doesn't support open types" deriver
   in
   let fold_exp =
     List.fold_right
       (fun (type_param, _variance_and_injectivity) acc ->
-        Exp.fun_ Nolabel None (pvar (type_parameter_fold_name type_param)) acc)
+        build_fun_with_parameter_location Nolabel None (pvar (type_parameter_fold_name type_param)) acc)
       ptype_params fold_exp
   in
   [
@@ -257,11 +274,14 @@ let str_of_type ~deriver
       fold_exp;
   ]
 
-let sig_of_type type_decl = [ Sig.value (Val.mk (mknoloc (fold_name type_decl)) (type_of_decl type_decl)) ]
+let sig_of_type type_decl =
+  point_generated_code_at type_decl.ptype_loc @@ fun _loc ->
+  [ Sig.value (Val.mk (mknoloc (fold_name type_decl)) (type_of_decl type_decl)) ]
 
 let str_type_decl ~deriver =
   Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt (rec_flag, type_decls) ->
     reject_nonrec_type_declarations ~deriver ~ctxt rec_flag;
+    point_generated_code_at (Expansion_context.Deriver.derived_item_loc ctxt) @@ fun loc ->
     [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver) type_decls)) ])
 
 let sig_type_decl =

@@ -54,7 +54,7 @@
  (libraries ppx_deriving_melange ppxlib))
 
 (cram
- (deps ppx_deriving_melange_standalone.exe %{bin:ocamlformat}))
+ (deps ppx_deriving_melange_standalone.exe %{bin:ocamlformat} %{bin:ocamlc}))
 
 (melange.emit
  (target node)

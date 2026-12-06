@@ -9,12 +9,10 @@ let deriver = "iter"
 let iter_name type_decl = mangle_type_decl ~prefix:"iter" type_decl
 let type_parameter_iter_name typ = "poly_" ^ type_parameter_name ~deriver typ
 
-let iteration_type typ =
-  let loc = typ.ptyp_loc in
-  [%type: [%t typ] -> unit]
+let iteration_type typ = point_generated_code_at typ.ptyp_loc @@ fun loc -> [%type: [%t typ] -> unit]
 
 let type_of_decl type_decl =
-  let loc = type_decl.ptype_loc in
+  point_generated_code_at type_decl.ptype_loc @@ fun loc ->
   let typ = core_type_of_type_decl type_decl in
   let base_type = [%type: [%t typ] -> unit] in
   List.fold_right
@@ -30,14 +28,15 @@ let iter_expr_of_payload_lid loc typ = function
     Location.raise_errorf ~loc "deriving.iter doesn't support payload type %s" (format_type_for_error typ)
 
 let sequence_iterations iterations =
+  let loc = !default_loc in
   match iterations with
   | [] -> [%expr ()]
   | first :: rest -> List.fold_left (fun acc expr -> Exp.sequence acc expr) first rest
 
 let rec iter_expr_of_core_type typ =
-  let loc = typ.ptyp_loc in
+  point_generated_code_at typ.ptyp_loc @@ fun loc ->
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.iter doesn't support payload type %s" (format_type_for_error typ)
+    Location.raise_errorf ~loc:typ.ptyp_loc "deriving.iter doesn't support payload type %s" (format_type_for_error typ)
   in
   match free_type_variables typ with
   | [] -> [%expr fun _ -> ()]
@@ -82,10 +81,12 @@ and iter_expr_of_type_constructor loc typ type_path type_args =
   | false, Lapply (_left_path, _right_path), _type_args -> raise_unsupported typ
 
 and list_iter element_typ =
+  let loc = !default_loc in
   let element_iter = iter_expr_of_core_type element_typ in
   [%expr List.iter [%e element_iter]]
 
 and option_iter element_typ =
+  let loc = !default_loc in
   let element_iter = iter_expr_of_core_type element_typ in
   [%expr
     fun x ->
@@ -94,10 +95,12 @@ and option_iter element_typ =
       | Some a -> [%e element_iter] a]
 
 and array_iter element_typ =
+  let loc = !default_loc in
   let element_iter = iter_expr_of_core_type element_typ in
   [%expr Array.iter [%e element_iter]]
 
 and result_iter ok_typ error_typ =
+  let loc = !default_loc in
   let ok_iter = iter_expr_of_core_type ok_typ in
   let error_iter = iter_expr_of_core_type error_typ in
   [%expr
@@ -113,7 +116,7 @@ and tuple_iter tuple_types =
       (fun typ expression -> Exp.apply (iter_expr_of_core_type typ) [ Nolabel, expression ])
       tuple_types expressions
   in
-  Exp.fun_ Nolabel None pattern (sequence_iterations iterations)
+  build_fun_with_parameter_location Nolabel None pattern (sequence_iterations iterations)
 
 and raise_unsupported_polyvariant_rtag ~loc ~is_constant ~payload_types =
   match is_constant, payload_types with
@@ -130,6 +133,7 @@ and raise_unsupported_polyvariant_inherit ~loc =
   Location.raise_errorf ~loc "deriving.iter doesn't support inherited polymorphic variant rows"
 
 and polyvariant_case field =
+  point_generated_code_at field.prf_loc @@ fun loc ->
   match field.prf_desc with
   | Rtag (label, true, []) -> Exp.case (Pat.variant label.txt None) [%expr ()]
   | Rtag (label, false, [ payload_type ]) ->
@@ -142,10 +146,12 @@ and polyvariant_case field =
   | Rinherit _row_type -> raise_unsupported_polyvariant_inherit ~loc:field.prf_loc
 
 and polyvariant_iter fields =
+  let loc = !default_loc in
   let cases = List.map polyvariant_case fields in
-  Exp.fun_ Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
+  build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
 
 let record_field_iteration field_decl =
+  point_generated_code_at field_decl.pld_loc @@ fun _loc ->
   let field_name = field_decl.pld_name in
   let field_lid = mkloc (Lident field_name.txt) field_name.loc in
   Exp.apply
@@ -154,9 +160,10 @@ let record_field_iteration field_decl =
 
 let expr_of_record fields =
   let iterations = List.map record_field_iteration fields in
-  Exp.fun_ Nolabel None (pvar "x") (sequence_iterations iterations)
+  build_fun_with_parameter_location Nolabel None (pvar "x") (sequence_iterations iterations)
 
 let constructor_case constructor =
+  point_generated_code_at constructor.pcd_loc @@ fun _loc ->
   match constructor.pcd_args with
   | Pcstr_tuple payload_types ->
     let pattern = constructor_pattern constructor.pcd_name.txt (payload_pattern "a" payload_types) in
@@ -174,6 +181,7 @@ let constructor_case constructor =
     let iterations =
       List.map
         (fun field_decl ->
+          point_generated_code_at field_decl.pld_loc @@ fun _loc ->
           Exp.apply
             (iter_expr_of_core_type field_decl.pld_type)
             [ Nolabel, Exp.ident (lid_of_string ("a_" ^ field_decl.pld_name.txt)) ])
@@ -182,8 +190,9 @@ let constructor_case constructor =
     Exp.case pattern (sequence_iterations iterations)
 
 let expr_of_variant constructors =
+  let loc = !default_loc in
   let cases = List.map constructor_case constructors in
-  Exp.fun_ Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
+  build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
 
 let str_of_type ~deriver
   ({
@@ -194,20 +203,21 @@ let str_of_type ~deriver
      ptype_private = _type_private;
      ptype_manifest;
      ptype_attributes = _type_attributes;
-     ptype_loc = loc;
+     ptype_loc = type_loc;
    } as type_decl) =
+  point_generated_code_at type_loc @@ fun _loc ->
   let iter_exp =
     match ptype_kind, ptype_manifest with
     | Ptype_variant constructors, _type_manifest -> expr_of_variant constructors
     | Ptype_record record_fields, _type_manifest -> expr_of_record record_fields
-    | Ptype_abstract, None -> Location.raise_errorf ~loc "deriving.%s doesn't support abstract types" deriver
+    | Ptype_abstract, None -> Location.raise_errorf ~loc:type_loc "deriving.%s doesn't support abstract types" deriver
     | Ptype_abstract, Some manifest_type -> iter_expr_of_core_type manifest_type
-    | Ptype_open, _type_manifest -> Location.raise_errorf ~loc "deriving.%s doesn't support open types" deriver
+    | Ptype_open, _type_manifest -> Location.raise_errorf ~loc:type_loc "deriving.%s doesn't support open types" deriver
   in
   let iter_exp =
     List.fold_right
       (fun (type_param, _variance_and_injectivity) acc ->
-        Exp.fun_ Nolabel None (pvar (type_parameter_iter_name type_param)) acc)
+        build_fun_with_parameter_location Nolabel None (pvar (type_parameter_iter_name type_param)) acc)
       ptype_params iter_exp
   in
   [
@@ -217,11 +227,14 @@ let str_of_type ~deriver
       iter_exp;
   ]
 
-let sig_of_type type_decl = [ Sig.value (Val.mk (mknoloc (iter_name type_decl)) (type_of_decl type_decl)) ]
+let sig_of_type type_decl =
+  point_generated_code_at type_decl.ptype_loc @@ fun _loc ->
+  [ Sig.value (Val.mk (mknoloc (iter_name type_decl)) (type_of_decl type_decl)) ]
 
 let str_type_decl ~deriver =
   Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt (rec_flag, type_decls) ->
     reject_nonrec_type_declarations ~deriver ~ctxt rec_flag;
+    point_generated_code_at (Expansion_context.Deriver.derived_item_loc ctxt) @@ fun loc ->
     [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver) type_decls)) ])
 
 let sig_type_decl =

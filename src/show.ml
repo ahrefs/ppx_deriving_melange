@@ -25,11 +25,10 @@ let show_name type_decl = mangle_type_decl ~prefix:"show" type_decl
 let type_parameter_printer_name typ = "poly_" ^ type_parameter_name ~deriver typ
 
 let printer_type typ =
-  let loc = typ.ptyp_loc in
-  [%type: Stdlib.Format.formatter -> [%t typ] -> unit]
+  point_generated_code_at typ.ptyp_loc @@ fun loc -> [%type: Stdlib.Format.formatter -> [%t typ] -> unit]
 
 let pp_type_of_decl type_decl =
-  let loc = type_decl.ptype_loc in
+  point_generated_code_at type_decl.ptype_loc @@ fun loc ->
   let typ = core_type_of_type_decl type_decl in
   let base_type = [%type: Stdlib.Format.formatter -> [%t typ] -> unit] in
   List.fold_right
@@ -37,7 +36,7 @@ let pp_type_of_decl type_decl =
     type_decl.ptype_params base_type
 
 let show_type_of_decl type_decl =
-  let loc = type_decl.ptype_loc in
+  point_generated_code_at type_decl.ptype_loc @@ fun loc ->
   let typ = core_type_of_type_decl type_decl in
   let base_type = [%type: [%t typ] -> string] in
   List.fold_right
@@ -77,13 +76,14 @@ let module_path_of_context ctxt =
    [@printer fun fmt -> fprintf fmt "..."] idiom works; -26 silences the unused
    binding when the printer doesn't use it. *)
 let wrap_printer printer_expr =
-  let loc = printer_expr.pexp_loc in
+  point_generated_code_at printer_expr.pexp_loc @@ fun loc ->
   [%expr
     (let fprintf = Stdlib.Format.fprintf in
      [%e printer_expr])
     [@ocaml.warning "-26"]]
 
 let sequence expressions =
+  let loc = !default_loc in
   match expressions with
   | [] -> [%expr ()]
   | first :: rest -> List.fold_left (fun acc expression -> Exp.sequence acc expression) first rest
@@ -95,7 +95,9 @@ let separated ~separator expressions =
   in
   interleave expressions
 
-let print format_string = [%expr Stdlib.Format.fprintf fmt [%e estring ~loc format_string]]
+let print format_string =
+  let loc = !default_loc in
+  [%expr Stdlib.Format.fprintf fmt [%e estring ~loc format_string]]
 
 (* The common output plan of every composite shape, as one generated statement:
    print [before]; the given statements with [sep] printed between them; print
@@ -104,7 +106,7 @@ let print_between ~before ~sep ~after statements =
   sequence ((print before :: separated ~separator:(print sep) statements) @ [ print after ])
 
 let primitive_printer typ name =
-  let loc = typ.ptyp_loc in
+  let loc = !default_loc in
   let format_printer format_string = [%expr fun fmt x -> Stdlib.Format.fprintf fmt [%e estring ~loc format_string] x] in
   match name with
   | "unit" -> [%expr fun fmt () -> Stdlib.Format.pp_print_string fmt "()"]
@@ -118,9 +120,10 @@ let primitive_printer typ name =
   | "string" -> format_printer "%S"
   | _other_name ->
     (* Unreachable: pp_expr_of_payload_lid only dispatches the names above. *)
-    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
+    Location.raise_errorf ~loc:typ.ptyp_loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
 
 let rec list_printer element_typ =
+  let loc = !default_loc in
   let element_printer = pp_expr_of_core_type element_typ in
   [%expr
     fun fmt x ->
@@ -135,6 +138,7 @@ let rec list_printer element_typ =
       Stdlib.Format.fprintf fmt "@,]@]"]
 
 and array_printer element_typ =
+  let loc = !default_loc in
   let element_printer = pp_expr_of_core_type element_typ in
   [%expr
     fun fmt x ->
@@ -149,6 +153,7 @@ and array_printer element_typ =
       Stdlib.Format.fprintf fmt "@,|]@]"]
 
 and option_printer element_typ =
+  let loc = !default_loc in
   let element_printer = pp_expr_of_core_type element_typ in
   [%expr
     fun fmt x ->
@@ -160,6 +165,7 @@ and option_printer element_typ =
         Stdlib.Format.pp_print_string fmt ")"]
 
 and result_printer ok_typ error_typ =
+  let loc = !default_loc in
   let ok_printer = pp_expr_of_core_type ok_typ in
   let error_printer = pp_expr_of_core_type error_typ in
   [%expr
@@ -175,12 +181,14 @@ and result_printer ok_typ error_typ =
         Stdlib.Format.pp_print_string fmt ")"]
 
 and tuple_printer tuple_types =
+  let loc = !default_loc in
   let pattern, expressions = tuple_bindings "a" tuple_types in
   let element_printers =
     List.map2 (fun typ expression -> [%expr [%e pp_expr_of_core_type typ] fmt [%e expression]]) tuple_types expressions
   in
-  Exp.fun_ Nolabel None (pvar "fmt")
-    (Exp.fun_ Nolabel None pattern (print_between ~before:"(@[" ~sep:",@ " ~after:"@])" element_printers))
+  build_fun_with_parameter_location Nolabel None (pvar "fmt")
+    (build_fun_with_parameter_location Nolabel None pattern
+       (print_between ~before:"(@[" ~sep:",@ " ~after:"@])" element_printers))
 
 and raise_unsupported_polyvariant_rtag ~loc ~is_constant ~payload_types =
   match is_constant, payload_types with
@@ -197,6 +205,7 @@ and raise_unsupported_polyvariant_inherit ~loc =
   Location.raise_errorf ~loc "deriving.show doesn't support inherited polymorphic variant rows"
 
 and polyvariant_case field =
+  point_generated_code_at field.prf_loc @@ fun loc ->
   match Attribute.get attr_rtag_printer field, field.prf_desc with
   (* Native applies a tag printer to fmt and the payload: () for a constant
      tag, the payload value otherwise. *)
@@ -219,13 +228,15 @@ and polyvariant_case field =
   | _printer, Rinherit _row_type -> raise_unsupported_polyvariant_inherit ~loc:field.prf_loc
 
 and polyvariant_printer fields =
+  let loc = !default_loc in
   let cases = List.map polyvariant_case fields in
-  Exp.fun_ Nolabel None (pvar "fmt") (Exp.fun_ Nolabel None (pvar "x") (Exp.match_ [%expr x] cases))
+  build_fun_with_parameter_location Nolabel None (pvar "fmt")
+    (build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.match_ [%expr x] cases))
 
 and pp_expr_of_core_type typ =
-  let loc = typ.ptyp_loc in
+  point_generated_code_at typ.ptyp_loc @@ fun loc ->
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
+    Location.raise_errorf ~loc:typ.ptyp_loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
   in
   match Attribute.get attr_printer typ with
   | Some printer_expr -> wrap_printer printer_expr
@@ -285,11 +296,13 @@ and pp_expr_of_payload_lid loc typ = function
     Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
 
 let payload_printer_arguments payload_types =
+  let loc = !default_loc in
   List.mapi
     (fun i typ -> [%expr [%e pp_expr_of_core_type typ] fmt [%e Exp.ident (lid_of_string ("a" ^ string_of_int i))]])
     payload_types
 
 let record_payload_field_printer field_decl =
+  point_generated_code_at field_decl.pld_loc @@ fun loc ->
   let field_name = field_decl.pld_name.txt in
   let field_type =
     { field_decl.pld_type with ptyp_attributes = field_decl.pld_type.ptyp_attributes @ field_decl.pld_attributes }
@@ -300,6 +313,7 @@ let record_payload_field_printer field_decl =
     Stdlib.Format.fprintf fmt "@]"]
 
 let constructor_case ~with_path ~path constructor =
+  point_generated_code_at constructor.pcd_loc @@ fun loc ->
   let name = constructor.pcd_name.txt in
   let printed_name = expand_path ~with_path ~path name in
   let custom_printer = Attribute.get attr_constructor_printer constructor in
@@ -352,10 +366,13 @@ let constructor_case ~with_path ~path constructor =
          (List.map record_payload_field_printer record_payload_fields))
 
 let expr_of_variant ~with_path ~path constructors =
+  let loc = !default_loc in
   let cases = List.map (constructor_case ~with_path ~path) constructors in
-  Exp.fun_ Nolabel None (pvar "fmt") (Exp.fun_ Nolabel None (pvar "x") (Exp.match_ [%expr x] cases))
+  build_fun_with_parameter_location Nolabel None (pvar "fmt")
+    (build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.match_ [%expr x] cases))
 
 let record_field_printer ~with_path ~path index field_decl =
+  point_generated_code_at field_decl.pld_loc @@ fun loc ->
   let field_name = field_decl.pld_name.txt in
   let printed_name =
     match index with
@@ -373,13 +390,15 @@ let record_field_printer ~with_path ~path index field_decl =
 
 let expr_of_record ~with_path ~path fields =
   let field_printers = List.mapi (record_field_printer ~with_path ~path) fields in
-  Exp.fun_ Nolabel None (pvar "fmt")
-    (Exp.fun_ Nolabel None (pvar "x") (print_between ~before:"@[<2>{ " ~sep:";@ " ~after:"@ }@]" field_printers))
+  build_fun_with_parameter_location Nolabel None (pvar "fmt")
+    (build_fun_with_parameter_location Nolabel None (pvar "x")
+       (print_between ~before:"@[<2>{ " ~sep:";@ " ~after:"@ }@]" field_printers))
 
 (* Aliases whose printer is not already a lambda (Foo.pp, pp_foo poly_a,
    poly_a) are eta-expanded so the binding stays a valid let-rec right-hand
    side. *)
 let eta_expand_printer printer_expr =
+  let loc = !default_loc in
   if is_syntactic_function printer_expr then printer_expr else [%expr fun fmt x -> [%e printer_expr] fmt x]
 
 (* ---- String rendering for [show] ----------------------------------------
@@ -407,7 +426,7 @@ exception Formatter_required
    each matches the Format output exactly (%F's infinity/nan spelling
    included). *)
 let string_primitive_renderer typ name =
-  let loc = typ.ptyp_loc in
+  let loc = !default_loc in
   match name with
   | "unit" -> [%expr fun () -> "()"]
   | "int" -> [%expr string_of_int]
@@ -427,10 +446,11 @@ let string_primitive_renderer typ name =
   | _other_name ->
     (* Unreachable: string_renderer_of_payload_lid only dispatches the names
        above. *)
-    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
+    Location.raise_errorf ~loc:typ.ptyp_loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
 
 (* before ^ part1 ^ separator ^ part2 ^ ... ^ after, as one expression. *)
 let concat_rendered ~before ~separator ~after rendered_parts =
+  let loc = !default_loc in
   let pieces =
     (estring ~loc before :: separated ~separator:(estring ~loc separator) rendered_parts) @ [ estring ~loc after ]
   in
@@ -439,7 +459,7 @@ let concat_rendered ~before ~separator ~after rendered_parts =
   | first :: rest -> List.fold_left (fun acc piece -> [%expr [%e acc] ^ [%e piece]]) first rest
 
 let rec string_renderer_of_core_type typ =
-  let loc = typ.ptyp_loc in
+  point_generated_code_at typ.ptyp_loc @@ fun loc ->
   match Attribute.get attr_printer typ with
   | Some _custom_printer -> raise Formatter_required
   | None ->
@@ -454,7 +474,8 @@ let rec string_renderer_of_core_type typ =
       | Ptyp_var _type_variable_name -> raise Formatter_required
       | _other_type -> raise Formatter_required)
 
-and string_renderer_of_type_constructor loc typ type_path type_args =
+and string_renderer_of_type_constructor type_path_loc typ type_path type_args =
+  let loc = !default_loc in
   match has_functor_application type_path, type_path, type_args with
   | true, _type_path, _type_args -> raise Formatter_required
   | false, Lident "list", [ element_typ ] ->
@@ -478,7 +499,7 @@ and string_renderer_of_type_constructor loc typ type_path type_args =
   | false, (Lident _type_name | Ldot (_, _type_name)), _first_type_arg :: _remaining_type_args ->
     (* Applications of parameterized types compose through pp printers. *)
     raise Formatter_required
-  | false, (Lident _type_name | Ldot (_, _type_name)), [] -> string_renderer_of_payload_lid loc typ type_path
+  | false, (Lident _type_name | Ldot (_, _type_name)), [] -> string_renderer_of_payload_lid type_path_loc typ type_path
   | false, Lapply (_left_path, _right_path), _type_args -> raise Formatter_required
 
 and string_renderer_of_payload_lid loc typ = function
@@ -491,15 +512,18 @@ and string_renderer_of_payload_lid loc typ = function
   | Lapply (_left_path, _right_path) -> raise Formatter_required
 
 and string_tuple_renderer tuple_types =
+  let loc = !default_loc in
   let pattern, expressions = tuple_bindings "a" tuple_types in
   let rendered_parts =
     List.map2
       (fun typ expression -> [%expr [%e string_renderer_of_core_type typ] [%e expression]])
       tuple_types expressions
   in
-  Exp.fun_ Nolabel None pattern (concat_rendered ~before:"(" ~separator:", " ~after:")" rendered_parts)
+  build_fun_with_parameter_location Nolabel None pattern
+    (concat_rendered ~before:"(" ~separator:", " ~after:")" rendered_parts)
 
 and string_polyvariant_case field =
+  point_generated_code_at field.prf_loc @@ fun loc ->
   (match Attribute.get attr_rtag_printer field with
   | None -> ()
   | Some _custom_printer -> raise Formatter_required);
@@ -513,10 +537,12 @@ and string_polyvariant_case field =
   | Rinherit _row_type -> raise Formatter_required
 
 and string_polyvariant_renderer fields =
+  let loc = !default_loc in
   let cases = List.map string_polyvariant_case fields in
-  Exp.fun_ Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
+  build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
 
 let string_record_payload_field_renderer field_decl =
+  point_generated_code_at field_decl.pld_loc @@ fun loc ->
   let field_name = field_decl.pld_name.txt in
   let field_type =
     { field_decl.pld_type with ptyp_attributes = field_decl.pld_type.ptyp_attributes @ field_decl.pld_attributes }
@@ -526,6 +552,7 @@ let string_record_payload_field_renderer field_decl =
     ^ [%e string_renderer_of_core_type field_type] [%e Exp.ident (lid_of_string ("a_" ^ field_name))]]
 
 let string_constructor_case ~with_path ~path constructor =
+  point_generated_code_at constructor.pcd_loc @@ fun loc ->
   (match Attribute.get attr_constructor_printer constructor with
   | None -> ()
   | Some _custom_printer -> raise Formatter_required);
@@ -554,10 +581,12 @@ let string_constructor_case ~with_path ~path constructor =
          (List.map string_record_payload_field_renderer record_payload_fields))
 
 let string_expr_of_variant ~with_path ~path constructors =
+  let loc = !default_loc in
   let cases = List.map (string_constructor_case ~with_path ~path) constructors in
-  Exp.fun_ Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
+  build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
 
 let string_record_field_renderer ~with_path ~path index field_decl =
+  point_generated_code_at field_decl.pld_loc @@ fun loc ->
   let field_name = field_decl.pld_name.txt in
   let printed_name =
     match index with
@@ -574,9 +603,11 @@ let string_record_field_renderer ~with_path ~path index field_decl =
 
 let string_expr_of_record ~with_path ~path fields =
   let rendered_fields = List.mapi (string_record_field_renderer ~with_path ~path) fields in
-  Exp.fun_ Nolabel None (pvar "x") (concat_rendered ~before:"{ " ~separator:"; " ~after:" }" rendered_fields)
+  build_fun_with_parameter_location Nolabel None (pvar "x")
+    (concat_rendered ~before:"{ " ~separator:"; " ~after:" }" rendered_fields)
 
 let eta_expand_string_renderer renderer_expr =
+  let loc = !default_loc in
   if is_syntactic_function renderer_expr then renderer_expr else [%expr fun x -> [%e renderer_expr] x]
 
 (* The string-rendering [show] for a whole declaration, or None when a
@@ -602,21 +633,22 @@ let str_of_type ~deriver ~with_path ~path
      ptype_private = _type_private;
      ptype_manifest;
      ptype_attributes = _type_attributes;
-     ptype_loc = loc;
+     ptype_loc = type_loc;
    } as type_decl) =
+  point_generated_code_at type_loc @@ fun loc ->
   let path = path_of_type_decl ~path type_decl in
   let pp_exp =
     match ptype_kind, ptype_manifest with
     | Ptype_variant constructors, _type_manifest -> expr_of_variant ~with_path ~path constructors
     | Ptype_record record_fields, _type_manifest -> expr_of_record ~with_path ~path record_fields
-    | Ptype_abstract, None -> Location.raise_errorf ~loc "deriving.%s doesn't support abstract types" deriver
+    | Ptype_abstract, None -> Location.raise_errorf ~loc:type_loc "deriving.%s doesn't support abstract types" deriver
     | Ptype_abstract, Some manifest_type -> eta_expand_printer (pp_expr_of_core_type manifest_type)
-    | Ptype_open, _type_manifest -> Location.raise_errorf ~loc "deriving.%s doesn't support open types" deriver
+    | Ptype_open, _type_manifest -> Location.raise_errorf ~loc:type_loc "deriving.%s doesn't support open types" deriver
   in
   let with_type_parameters expr =
     List.fold_right
       (fun (type_param, _variance_and_injectivity) acc ->
-        Exp.fun_ Nolabel None (pvar (type_parameter_printer_name type_param)) acc)
+        build_fun_with_parameter_location Nolabel None (pvar (type_parameter_printer_name type_param)) acc)
       ptype_params expr
   in
   let applied_pp =
@@ -643,6 +675,7 @@ let str_of_type ~deriver ~with_path ~path
   ]
 
 let sig_of_type type_decl =
+  point_generated_code_at type_decl.ptype_loc @@ fun _loc ->
   [
     Sig.value (Val.mk (mknoloc (pp_name type_decl)) (pp_type_of_decl type_decl));
     Sig.value (Val.mk (mknoloc (show_name type_decl)) (show_type_of_decl type_decl));
@@ -661,6 +694,7 @@ let str_type_decl ~deriver =
       | Some with_path -> with_path
     in
     let path = module_path_of_context ctxt in
+    point_generated_code_at (Expansion_context.Deriver.derived_item_loc ctxt) @@ fun loc ->
     [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver ~with_path ~path) type_decls)) ])
 
 let sig_type_decl =
@@ -682,7 +716,7 @@ let derive_extension =
       match string_renderer_of_core_type typ with
       | string_renderer -> string_renderer
       | exception Formatter_required ->
-        let loc = typ.ptyp_loc in
+        point_generated_code_at typ.ptyp_loc @@ fun loc ->
         [%expr fun x -> Stdlib.Format.asprintf "%a" [%e pp_expr_of_core_type typ] x])
 
 let () = Driver.register_transformation deriver ~rules:[ Context_free.Rule.extension derive_extension ]

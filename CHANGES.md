@@ -19,6 +19,9 @@
   `(((module S))[@ppxlib.migration.split_package_attributes_5_4 ])`. A doc
   comment on a record field was printed too
 - require ppxlib 0.37 or newer
+- type errors in generated code point at the field, constructor or type that
+  caused them. A wrong `[@equal]` on a record field used to report
+  `File "_none_", line 1`, now it reports the line of that field
 
 # 0.2.0
 

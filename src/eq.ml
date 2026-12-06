@@ -13,19 +13,19 @@ let attr_equal =
 let equal_name type_decl = mangle_type_decl ~prefix:"equal" type_decl
 let type_parameter_equal_name typ = "poly_" ^ type_parameter_name ~deriver typ
 
-let equality_type typ =
-  let loc = typ.ptyp_loc in
-  [%type: [%t typ] -> [%t typ] -> bool]
+let equality_type typ = point_generated_code_at typ.ptyp_loc @@ fun loc -> [%type: [%t typ] -> [%t typ] -> bool]
 
 let type_of_decl type_decl =
-  let loc = type_decl.ptype_loc in
+  point_generated_code_at type_decl.ptype_loc @@ fun loc ->
   let typ = core_type_of_type_decl type_decl in
   let base_type = [%type: [%t typ] -> [%t typ] -> bool] in
   List.fold_right
     (fun (type_param, _variance_and_injectivity) acc -> Typ.arrow Nolabel (equality_type type_param) acc)
     type_decl.ptype_params base_type
 
-let primitive_equal typ = [%expr fun (a : [%t typ]) b -> a = b]
+let primitive_equal typ =
+  let loc = !default_loc in
+  [%expr fun (a : [%t typ]) b -> a = b]
 
 let equal_expr_of_payload_lid loc typ = function
   | Lident ("string" | "int" | "bool" | "float" | "char" | "int32" | "int64" | "bytes" | "unit") -> primitive_equal typ
@@ -39,11 +39,13 @@ let equal_expr_of_payload_lid loc typ = function
     Location.raise_errorf ~loc "deriving.eq doesn't support payload type %s" (format_type_for_error typ)
 
 let fold_comparisons comparisons =
+  let loc = !default_loc in
   match comparisons with
   | [] -> [%expr true]
   | first :: rest -> List.fold_left (fun acc expr -> [%expr [%e acc] && [%e expr]]) first rest
 
 let rec list_equal element_typ =
+  let loc = !default_loc in
   let element_equal = equal_expr_of_core_type element_typ in
   [%expr
     let rec loop x y =
@@ -56,6 +58,7 @@ let rec list_equal element_typ =
     fun x y -> loop x y]
 
 and option_equal element_typ =
+  let loc = !default_loc in
   let element_equal = equal_expr_of_core_type element_typ in
   [%expr
     fun x y ->
@@ -66,6 +69,7 @@ and option_equal element_typ =
       | Some _value, None -> false]
 
 and array_equal element_typ =
+  let loc = !default_loc in
   let element_equal = equal_expr_of_core_type element_typ in
   [%expr
     fun x y ->
@@ -73,6 +77,7 @@ and array_equal element_typ =
       Array.length x = Array.length y && loop 0]
 
 and result_equal ok_typ error_typ =
+  let loc = !default_loc in
   let ok_equal = equal_expr_of_core_type ok_typ in
   let error_equal = equal_expr_of_core_type error_typ in
   [%expr
@@ -84,6 +89,7 @@ and result_equal ok_typ error_typ =
       | Error _error, Ok _value -> false]
 
 and tuple_equal tuple_types =
+  let loc = !default_loc in
   let left_pattern, left_exprs = tuple_bindings "left" tuple_types in
   let right_pattern, right_exprs = tuple_bindings "right" tuple_types in
   let tuple_pair_pattern = Pat.tuple [ left_pattern; right_pattern ] in
@@ -94,14 +100,14 @@ and tuple_equal tuple_types =
         Exp.apply equal_fn [ Nolabel, left_expr; Nolabel, right_expr ])
       tuple_types (List.combine left_exprs right_exprs)
   in
-  Exp.fun_ Nolabel None (pvar "left")
-    (Exp.fun_ Nolabel None (pvar "right")
+  build_fun_with_parameter_location Nolabel None (pvar "left")
+    (build_fun_with_parameter_location Nolabel None (pvar "right")
        (Exp.match_ [%expr left, right] [ Exp.case tuple_pair_pattern (fold_comparisons comparisons) ]))
 
 and equal_expr_of_core_type typ =
-  let loc = typ.ptyp_loc in
+  point_generated_code_at typ.ptyp_loc @@ fun _loc ->
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.eq doesn't support payload type %s" (format_type_for_error typ)
+    Location.raise_errorf ~loc:typ.ptyp_loc "deriving.eq doesn't support payload type %s" (format_type_for_error typ)
   in
   match Attribute.get attr_equal typ with
   | Some equal_expr -> equal_expr
@@ -158,6 +164,7 @@ and raise_unsupported_polyvariant_inherit ~loc =
   Location.raise_errorf ~loc "deriving.eq doesn't support inherited polymorphic variant rows"
 
 and polyvariant_same_case field =
+  point_generated_code_at field.prf_loc @@ fun loc ->
   match field.prf_desc with
   | Rtag (label, true, []) ->
     Exp.case (Pat.tuple [ Pat.variant label.txt None; Pat.variant label.txt None ]) [%expr true]
@@ -171,6 +178,7 @@ and polyvariant_same_case field =
   | Rinherit _row_type -> raise_unsupported_polyvariant_inherit ~loc:field.prf_loc
 
 and polyvariant_different_case field =
+  point_generated_code_at field.prf_loc @@ fun loc ->
   match field.prf_desc with
   | Rtag (label, true, []) -> Exp.case (Pat.tuple [ Pat.variant label.txt None; Pat.any () ]) [%expr false]
   | Rtag (label, false, [ _payload_type ]) ->
@@ -180,6 +188,7 @@ and polyvariant_different_case field =
   | Rinherit _row_type -> raise_unsupported_polyvariant_inherit ~loc:field.prf_loc
 
 and polyvariant_equal fields =
+  let loc = !default_loc in
   let true_cases = List.map polyvariant_same_case fields in
   let false_cases =
     match fields with
@@ -209,11 +218,10 @@ let payload_comparison payload_types =
           ])
       payload_types
   in
-  match comparisons with
-  | [] -> [%expr true]
-  | first :: rest -> List.fold_left (fun acc expr -> [%expr [%e acc] && [%e expr]]) first rest
+  fold_comparisons comparisons
 
 let record_payload_field_comparison field_decl =
+  point_generated_code_at field_decl.pld_loc @@ fun _loc ->
   let field_name = field_decl.pld_name.txt in
   let field_type =
     { field_decl.pld_type with ptyp_attributes = field_decl.pld_type.ptyp_attributes @ field_decl.pld_attributes }
@@ -227,6 +235,7 @@ let record_payload_comparison fields =
   fold_comparisons comparisons
 
 let record_field_comparison field_decl =
+  point_generated_code_at field_decl.pld_loc @@ fun _loc ->
   let field_name = field_decl.pld_name in
   let field_type =
     { field_decl.pld_type with ptyp_attributes = field_decl.pld_type.ptyp_attributes @ field_decl.pld_attributes }
@@ -241,9 +250,11 @@ let record_field_comparison field_decl =
 
 let expr_of_record fields =
   let comparisons = List.map record_field_comparison fields in
-  Exp.fun_ Nolabel None (pvar "lhs") (Exp.fun_ Nolabel None (pvar "rhs") (fold_comparisons comparisons))
+  build_fun_with_parameter_location Nolabel None (pvar "lhs")
+    (build_fun_with_parameter_location Nolabel None (pvar "rhs") (fold_comparisons comparisons))
 
 let same_constructor_case constructor =
+  point_generated_code_at constructor.pcd_loc @@ fun _loc ->
   match constructor.pcd_args with
   | Pcstr_tuple payload_types ->
     let left, right = constructor_case_pattern constructor.pcd_name.txt payload_types in
@@ -253,6 +264,7 @@ let same_constructor_case constructor =
     Exp.case (Pat.tuple [ left; right ]) (record_payload_comparison record_payload_fields)
 
 let different_constructor_case constructor =
+  point_generated_code_at constructor.pcd_loc @@ fun loc ->
   let payload =
     match constructor.pcd_args with
     | Pcstr_tuple payload_types -> payload_pattern "_" payload_types
@@ -261,6 +273,7 @@ let different_constructor_case constructor =
   Exp.case (Pat.tuple [ constructor_pattern constructor.pcd_name.txt payload; Pat.any () ]) [%expr false]
 
 let expr_of_variant constructors =
+  let loc = !default_loc in
   let true_cases = List.map same_constructor_case constructors in
   let false_cases =
     match constructors with
@@ -269,13 +282,14 @@ let expr_of_variant constructors =
     | _first_constructor :: _second_constructor :: _remaining_constructors ->
       List.map different_constructor_case constructors
   in
-  Exp.fun_ Nolabel None (pvar "a")
-    (Exp.fun_ Nolabel None (pvar "b") (Exp.match_ [%expr a, b] (true_cases @ false_cases)))
+  build_fun_with_parameter_location Nolabel None (pvar "a")
+    (build_fun_with_parameter_location Nolabel None (pvar "b") (Exp.match_ [%expr a, b] (true_cases @ false_cases)))
 
 (* Aliases whose equality is not already a lambda (type b = a, type t = float
    poly_abs) are eta-expanded so the binding stays a valid let-rec right-hand
    side. *)
 let eta_expand_equality equal_expr =
+  let loc = !default_loc in
   if is_syntactic_function equal_expr then equal_expr else [%expr fun a b -> [%e equal_expr] a b]
 
 let str_of_type ~deriver
@@ -287,20 +301,21 @@ let str_of_type ~deriver
      ptype_private = _type_private;
      ptype_manifest;
      ptype_attributes = _type_attributes;
-     ptype_loc = loc;
+     ptype_loc = type_loc;
    } as type_decl) =
+  point_generated_code_at type_loc @@ fun _loc ->
   let equal_exp =
     match ptype_kind, ptype_manifest with
     | Ptype_variant constructors, _type_manifest -> expr_of_variant constructors
     | Ptype_record record_fields, _type_manifest -> expr_of_record record_fields
-    | Ptype_abstract, None -> Location.raise_errorf ~loc "deriving.%s doesn't support abstract types" deriver
+    | Ptype_abstract, None -> Location.raise_errorf ~loc:type_loc "deriving.%s doesn't support abstract types" deriver
     | Ptype_abstract, Some manifest_type -> eta_expand_equality (equal_expr_of_core_type manifest_type)
-    | Ptype_open, _type_manifest -> Location.raise_errorf ~loc "deriving.%s doesn't support open types" deriver
+    | Ptype_open, _type_manifest -> Location.raise_errorf ~loc:type_loc "deriving.%s doesn't support open types" deriver
   in
   let equal_exp =
     List.fold_right
       (fun (type_param, _variance_and_injectivity) acc ->
-        Exp.fun_ Nolabel None (pvar (type_parameter_equal_name type_param)) acc)
+        build_fun_with_parameter_location Nolabel None (pvar (type_parameter_equal_name type_param)) acc)
       ptype_params equal_exp
   in
   [
@@ -310,11 +325,14 @@ let str_of_type ~deriver
       equal_exp;
   ]
 
-let sig_of_type type_decl = [ Sig.value (Val.mk (mknoloc (equal_name type_decl)) (type_of_decl type_decl)) ]
+let sig_of_type type_decl =
+  point_generated_code_at type_decl.ptype_loc @@ fun _loc ->
+  [ Sig.value (Val.mk (mknoloc (equal_name type_decl)) (type_of_decl type_decl)) ]
 
 let str_type_decl ~deriver =
   Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt (rec_flag, type_decls) ->
     reject_nonrec_type_declarations ~deriver ~ctxt rec_flag;
+    point_generated_code_at (Expansion_context.Deriver.derived_item_loc ctxt) @@ fun loc ->
     [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver) type_decls)) ])
 
 let sig_type_decl =
