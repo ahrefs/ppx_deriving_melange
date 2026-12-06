@@ -653,7 +653,8 @@ let sig_of_type type_decl =
 let deriver_args () = Deriving.Args.(empty +> arg "with_path" (Ast_pattern.ebool __))
 
 let str_type_decl ~deriver =
-  Deriving.Generator.V2.make (deriver_args ()) (fun ~ctxt (_rec_flag, type_decls) with_path ->
+  Deriving.Generator.V2.make (deriver_args ()) (fun ~ctxt (rec_flag, type_decls) with_path ->
+    reject_nonrec_type_declarations ~deriver ~ctxt rec_flag;
     let with_path =
       match with_path with
       | None -> true
