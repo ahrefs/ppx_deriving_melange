@@ -1,5 +1,6 @@
 # Unreleased
 
+- support OCaml 4.14
 - add expression extensions `[%eq: t]`, `[%ord: t]`, and `[%show: t]`, plus the
   namespaced `[%derive.eq: t]`, `[%derive.ord: t]`, and `[%derive.show: t]`
   forms
