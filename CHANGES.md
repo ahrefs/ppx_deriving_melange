@@ -13,6 +13,11 @@
   functions that call themselves forever. This also rejects nonrec types that
   happened to work before, such as `type nonrec t = t = A | B`. `make` and
   signatures still accept `nonrec`
+- print types in error messages without attributes. With ppxlib 0.39 on OCaml
+  5.4 and newer, `(module S)` was printed with an internal attribute:
+  `(((module S))[@ppxlib.migration.split_package_attributes_5_4 ])`. A doc
+  comment on a record field was printed too
+- require ppxlib 0.37 or newer
 
 # 0.2.0
 

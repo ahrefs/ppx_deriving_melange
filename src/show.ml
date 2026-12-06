@@ -118,7 +118,7 @@ let primitive_printer typ name =
   | "string" -> format_printer "%S"
   | _other_name ->
     (* Unreachable: pp_expr_of_payload_lid only dispatches the names above. *)
-    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
 
 let rec list_printer element_typ =
   let element_printer = pp_expr_of_core_type element_typ in
@@ -225,7 +225,7 @@ and polyvariant_printer fields =
 and pp_expr_of_core_type typ =
   let loc = typ.ptyp_loc in
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
   in
   match Attribute.get attr_printer typ with
   | Some printer_expr -> wrap_printer printer_expr
@@ -252,7 +252,7 @@ and pp_expr_of_core_type typ =
 
 and pp_expr_of_type_constructor loc typ type_path type_args =
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
   in
   match has_functor_application type_path, type_path, type_args with
   | true, _type_path, _type_args -> raise_unsupported typ
@@ -282,7 +282,7 @@ and pp_expr_of_payload_lid loc typ = function
   | Lapply (_left_path, _right_path) ->
     (* Unreachable: functor-applied paths are rejected in pp_expr_of_type_constructor.
        The functor-path error is covered by test/show_snapshot_parameters.t. *)
-    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
 
 let payload_printer_arguments payload_types =
   List.mapi
@@ -427,7 +427,7 @@ let string_primitive_renderer typ name =
   | _other_name ->
     (* Unreachable: string_renderer_of_payload_lid only dispatches the names
        above. *)
-    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
 
 (* before ^ part1 ^ separator ^ part2 ^ ... ^ after, as one expression. *)
 let concat_rendered ~before ~separator ~after rendered_parts =

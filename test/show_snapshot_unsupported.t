@@ -99,6 +99,38 @@ First-class module types are rejected.
   Error: deriving.show doesn't support payload type (module S)
   [1]
 
+A first-class module type inside a rejected type is printed as written.
+
+  $ cat > input.ml <<'EOF'
+  > module type S = sig
+  >   val x : int
+  > end
+  > 
+  > type t = [> `A of (module S) ] [@@deriving show]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  File "input.ml", line 5, characters 9-30:
+  5 | type t = [> `A of (module S) ] [@@deriving show]
+               ^^^^^^^^^^^^^^^^^^^^^
+  Error: deriving.show doesn't support payload type [> `A of (module S) ]
+  [1]
+
+A doc comment on a record field is not printed in the error.
+
+  $ cat > input.ml <<'EOF'
+  > module type S = sig
+  >   val x : int
+  > end
+  > 
+  > type t = { f : (module S); (** the module *) } [@@deriving show]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  File "input.ml", line 5, characters 15-25:
+  5 | type t = { f : (module S); (** the module *) } [@@deriving show]
+                     ^^^^^^^^^^
+  Error: deriving.show doesn't support payload type (module S)
+  [1]
+
 A type wildcard is rejected.
 
   $ cat > input.ml <<'EOF'

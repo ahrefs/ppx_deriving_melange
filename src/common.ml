@@ -64,6 +64,10 @@ let reject_nonrec_type_declarations ~deriver ~ctxt rec_flag =
     let loc = Expansion_context.Deriver.derived_item_loc ctxt in
     Location.raise_errorf ~loc "deriving.%s doesn't support nonrec type declarations" deriver
 
+(* Prints a type without its own attributes or ppxlib's internal ones, e.g. "(module S)". *)
+let format_type_for_error typ =
+  { typ with ptyp_attributes = [] } |> Clean.remove_migration_attributes#core_type |> string_of_core_type
+
 let rec has_functor_application = function
   | Lident _name -> false
   | Ldot (path, _name) -> has_functor_application path

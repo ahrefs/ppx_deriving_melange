@@ -67,12 +67,12 @@ let map_expr_of_payload_lid loc typ = function
   | Lapply (_left_path, _right_path) ->
     (* Unreachable: functor-applied paths are rejected in map_expr_of_type_constructor.
        The functor-path error is covered by test/map_snapshot_parameters.t. *)
-    Location.raise_errorf ~loc "deriving.map doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.map doesn't support payload type %s" (format_type_for_error typ)
 
 let rec map_expr_of_core_type typ =
   let loc = typ.ptyp_loc in
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.map doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.map doesn't support payload type %s" (format_type_for_error typ)
   in
   match free_type_variables typ with
   | [] -> [%expr fun x -> x]
@@ -96,7 +96,7 @@ let rec map_expr_of_core_type typ =
 
 and map_expr_of_type_constructor loc typ type_path type_args =
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.map doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.map doesn't support payload type %s" (format_type_for_error typ)
   in
   match has_functor_application type_path, type_path, type_args with
   | true, _type_path, _type_args -> raise_unsupported typ

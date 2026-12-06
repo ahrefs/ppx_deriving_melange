@@ -36,7 +36,7 @@ let equal_expr_of_payload_lid loc typ = function
   | Lapply (_left_path, _right_path) ->
     (* Unreachable: functor-applied paths are rejected in equal_expr_of_type_constructor.
        The functor-path error is covered by test/eq_snapshot_parameters.t. *)
-    Location.raise_errorf ~loc "deriving.eq doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.eq doesn't support payload type %s" (format_type_for_error typ)
 
 let fold_comparisons comparisons =
   match comparisons with
@@ -101,7 +101,7 @@ and tuple_equal tuple_types =
 and equal_expr_of_core_type typ =
   let loc = typ.ptyp_loc in
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.eq doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.eq doesn't support payload type %s" (format_type_for_error typ)
   in
   match Attribute.get attr_equal typ with
   | Some equal_expr -> equal_expr
@@ -125,7 +125,7 @@ and equal_expr_of_core_type typ =
 
 and equal_expr_of_type_constructor loc typ type_path type_args =
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.eq doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.eq doesn't support payload type %s" (format_type_for_error typ)
   in
   match has_functor_application type_path, type_path, type_args with
   | true, _type_path, _type_args -> raise_unsupported typ

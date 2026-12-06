@@ -60,7 +60,7 @@ let fold_expr_of_payload_lid loc typ = function
   | Lapply (_left_path, _right_path) ->
     (* Unreachable: functor-applied paths are rejected in fold_expr_of_type_constructor.
        The functor-path error is covered by test/fold_snapshot_parameters.t. *)
-    Location.raise_errorf ~loc "deriving.fold doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.fold doesn't support payload type %s" (format_type_for_error typ)
 
 (* Each expression evaluates to the accumulator after folding one value;
    chaining threads the result into the next fold in lexical order. *)
@@ -76,7 +76,7 @@ let rec chain_folds folds =
 let rec fold_expr_of_core_type typ =
   let loc = typ.ptyp_loc in
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.fold doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.fold doesn't support payload type %s" (format_type_for_error typ)
   in
   match free_type_variables typ with
   | [] -> [%expr fun acc _ -> acc]
@@ -100,7 +100,7 @@ let rec fold_expr_of_core_type typ =
 
 and fold_expr_of_type_constructor loc typ type_path type_args =
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.fold doesn't support payload type %s" (string_of_core_type typ)
+    Location.raise_errorf ~loc "deriving.fold doesn't support payload type %s" (format_type_for_error typ)
   in
   match has_functor_application type_path, type_path, type_args with
   | true, _type_path, _type_args -> raise_unsupported typ
