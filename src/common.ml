@@ -57,6 +57,13 @@ let type_parameter_name ~deriver typ =
   | Ptyp_extension _extension -> raise_unsupported ()
   | Ptyp_open (_open_declaration, _opened_type) -> raise_unsupported ()
 
+let reject_nonrec_type_declarations ~deriver ~ctxt rec_flag =
+  match rec_flag with
+  | Recursive -> ()
+  | Nonrecursive ->
+    let loc = Expansion_context.Deriver.derived_item_loc ctxt in
+    Location.raise_errorf ~loc "deriving.%s doesn't support nonrec type declarations" deriver
+
 let rec has_functor_application = function
   | Lident _name -> false
   | Ldot (path, _name) -> has_functor_application path

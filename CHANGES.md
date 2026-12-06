@@ -7,6 +7,12 @@
   derivers
 - support `[@printer]` on polymorphic variant tags in the `show` deriver,
   matching native `ppx_deriving` 6.2.0
+- reject `type nonrec` in the `eq`, `ord`, `show`, `iter`, `map`, and `fold`
+  derivers with a clear error, as native `ppx_deriving` does. A nonrec type
+  that names itself, such as `type nonrec 'a t = 'a t`, used to generate
+  functions that call themselves forever. This also rejects nonrec types that
+  happened to work before, such as `type nonrec t = t = A | B`. `make` and
+  signatures still accept `nonrec`
 
 # 0.2.0
 

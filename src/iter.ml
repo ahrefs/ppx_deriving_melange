@@ -220,7 +220,8 @@ let str_of_type ~deriver
 let sig_of_type type_decl = [ Sig.value (Val.mk (mknoloc (iter_name type_decl)) (type_of_decl type_decl)) ]
 
 let str_type_decl ~deriver =
-  Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt:_expansion_context (_rec_flag, type_decls) ->
+  Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt (rec_flag, type_decls) ->
+    reject_nonrec_type_declarations ~deriver ~ctxt rec_flag;
     [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver) type_decls)) ])
 
 let sig_type_decl =
