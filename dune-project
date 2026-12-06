@@ -29,7 +29,7 @@
  (description "A Melange-compatible subset of ppx_deriving: eq, fold, iter, make, map, ord, and show.")
  (depends
   (ocaml
-   (>= "5.0.0"))
+   (>= "4.14.0"))
   (ppxlib
    (>= "0.37.0"))
   (melange
@@ -41,7 +41,6 @@
    (and
     (= "0.29.0")
     :with-test))
-  (ocaml-lsp-server :with-dev-setup)
-  (odoc-driver :with-doc))
+  (ocaml-lsp-server :with-dev-setup))
  (tags
   ("org:ahrefs" syntax melange ppx)))

@@ -12,10 +12,16 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - macos-latest
           - ubuntu-latest
         ocaml-version:
-          - 5.4
+          - "4.14"
+          - "5.1"
+          - "5.3"
+          - "5.4"
+          - "5.5"
+        include:
+          - os: macos-latest
+            ocaml-version: "5.4"
 
     runs-on: ${{ matrix.os }}
 
@@ -41,3 +47,11 @@ jobs:
 
       - name: run test
         run: opam exec -- dune runtest
+
+      - name: check formatting
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.ocaml-version == '5.4' }}
+        run: make fmt-check
+
+      - name: lint opam file
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.ocaml-version == '5.4' }}
+        run: make opam-lint
