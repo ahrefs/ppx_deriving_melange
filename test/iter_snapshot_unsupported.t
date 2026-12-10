@@ -135,7 +135,7 @@ Without a type variable, an arrow and a first-class module are skipped.
 
   $ for payload in "'a ref" "'a lazy_t"; do
   >   echo "type 'a t = A of $payload [@@deriving iter]" > input.ml
-  >   ocamlc -color never -w -a -c -ppx './ppx_deriving_melange_standalone.exe --as-ppx' input.ml 2>&1 | grep -o 'Unbound value [A-Za-z_.]*'
+  >   ocamlc -color never -w -a -c -ppx './ppx_deriving_melange_standalone.exe --as-ppx' input.ml 2>&1 | sed -n 's/.*Unbound value [^A-Za-z_]*\([A-Za-z_.]*\).*/Unbound value \1/p'
   > done
   Unbound value iter_ref
   Unbound value iter_lazy_t

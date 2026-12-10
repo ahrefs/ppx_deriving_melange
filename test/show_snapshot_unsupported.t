@@ -184,7 +184,7 @@ It does not compile, and neither do `lazy_t` and `nativeint`.
 
   $ for payload in "int ref" "int lazy_t" "nativeint"; do
   >   echo "type t = A of $payload [@@deriving show]" > input.ml
-  >   ocamlc -color never -w -a -c -ppx './ppx_deriving_melange_standalone.exe --as-ppx' input.ml 2>&1 | grep -o 'Unbound value [A-Za-z_.]*'
+  >   ocamlc -color never -w -a -c -ppx './ppx_deriving_melange_standalone.exe --as-ppx' input.ml 2>&1 | sed -n 's/.*Unbound value [^A-Za-z_]*\([A-Za-z_.]*\).*/Unbound value \1/p'
   > done
   Unbound value pp_ref
   Unbound value pp_lazy_t
@@ -195,7 +195,7 @@ It does not compile, and neither do `lazy_t` and `nativeint`.
   $ cat > input.ml <<'EOF'
   > type t = A of Nativeint.t [@@deriving show]
   > EOF
-  $ ocamlc -color never -w -a -c -ppx './ppx_deriving_melange_standalone.exe --as-ppx' input.ml 2>&1 | grep -o 'Unbound value [A-Za-z_.]*'
+  $ ocamlc -color never -w -a -c -ppx './ppx_deriving_melange_standalone.exe --as-ppx' input.ml 2>&1 | sed -n 's/.*Unbound value [^A-Za-z_]*\([A-Za-z_.]*\).*/Unbound value \1/p'
   Unbound value Nativeint.pp
 
 `[@nobuiltin]` and `[@polyprinter]` have no effect.
