@@ -261,9 +261,9 @@ and pp_expr_of_core_type typ =
       | Ptyp_extension _extension -> raise_unsupported typ
       | Ptyp_open (_open_declaration, _opened_type) -> raise_unsupported typ)
 
-and pp_expr_of_type_constructor loc typ type_path type_args =
+and pp_expr_of_type_constructor type_path_loc typ type_path type_args =
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
+    Location.raise_errorf ~loc:type_path_loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
   in
   match has_functor_application type_path, type_path, type_args with
   | true, _type_path, _type_args -> raise_unsupported typ
@@ -273,27 +273,27 @@ and pp_expr_of_type_constructor loc typ type_path type_args =
   | false, Lident "result", [ ok_typ; error_typ ] -> result_printer ok_typ error_typ
   | false, Lident _type_name, _first_type_arg :: _remaining_type_args ->
     Exp.apply
-      (pp_expr_of_payload_lid loc typ type_path)
+      (pp_expr_of_payload_lid type_path_loc typ type_path)
       (List.map (fun type_arg -> Nolabel, pp_expr_of_core_type type_arg) type_args)
-  | false, Lident _type_name, [] -> pp_expr_of_payload_lid loc typ type_path
+  | false, Lident _type_name, [] -> pp_expr_of_payload_lid type_path_loc typ type_path
   | false, Ldot (_parent_path, _type_name), _first_type_arg :: _remaining_type_args ->
     Exp.apply
-      (pp_expr_of_payload_lid loc typ type_path)
+      (pp_expr_of_payload_lid type_path_loc typ type_path)
       (List.map (fun type_arg -> Nolabel, pp_expr_of_core_type type_arg) type_args)
-  | false, Ldot (_parent_path, _type_name), [] -> pp_expr_of_payload_lid loc typ type_path
+  | false, Ldot (_parent_path, _type_name), [] -> pp_expr_of_payload_lid type_path_loc typ type_path
   | false, Lapply (_left_path, _right_path), _type_args -> raise_unsupported typ
 
-and pp_expr_of_payload_lid loc typ = function
+and pp_expr_of_payload_lid type_path_loc typ = function
   | Lident (("string" | "int" | "bool" | "float" | "char" | "int32" | "int64" | "bytes" | "unit") as name) ->
     primitive_printer typ name
   | Ldot (Lident "Int32", "t") -> primitive_printer typ "int32"
   | Ldot (Lident "Int64", "t") -> primitive_printer typ "int64"
-  | Lident name -> Exp.ident (mkloc (Lident (mangle_name ~prefix:"pp" name)) loc)
-  | Ldot (path, name) -> Exp.ident (mkloc (Ldot (path, mangle_name ~prefix:"pp" name)) loc)
+  | Lident name -> Exp.ident (mkloc (Lident (mangle_name ~prefix:"pp" name)) type_path_loc)
+  | Ldot (path, name) -> Exp.ident (mkloc (Ldot (path, mangle_name ~prefix:"pp" name)) type_path_loc)
   | Lapply (_left_path, _right_path) ->
     (* Unreachable: functor-applied paths are rejected in pp_expr_of_type_constructor.
        The functor-path error is covered by test/show_snapshot_parameters.t. *)
-    Location.raise_errorf ~loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
+    Location.raise_errorf ~loc:type_path_loc "deriving.show doesn't support payload type %s" (format_type_for_error typ)
 
 let payload_printer_arguments payload_types =
   let loc = !default_loc in
@@ -502,13 +502,13 @@ and string_renderer_of_type_constructor type_path_loc typ type_path type_args =
   | false, (Lident _type_name | Ldot (_, _type_name)), [] -> string_renderer_of_payload_lid type_path_loc typ type_path
   | false, Lapply (_left_path, _right_path), _type_args -> raise Formatter_required
 
-and string_renderer_of_payload_lid loc typ = function
+and string_renderer_of_payload_lid type_path_loc typ = function
   | Lident (("string" | "int" | "bool" | "float" | "char" | "int32" | "int64" | "bytes" | "unit") as name) ->
     string_primitive_renderer typ name
   | Ldot (Lident "Int32", "t") -> string_primitive_renderer typ "int32"
   | Ldot (Lident "Int64", "t") -> string_primitive_renderer typ "int64"
-  | Lident name -> Exp.ident (mkloc (Lident (mangle_name ~prefix:"show" name)) loc)
-  | Ldot (path, name) -> Exp.ident (mkloc (Ldot (path, mangle_name ~prefix:"show" name)) loc)
+  | Lident name -> Exp.ident (mkloc (Lident (mangle_name ~prefix:"show" name)) type_path_loc)
+  | Ldot (path, name) -> Exp.ident (mkloc (Ldot (path, mangle_name ~prefix:"show" name)) type_path_loc)
   | Lapply (_left_path, _right_path) -> raise Formatter_required
 
 and string_tuple_renderer tuple_types =
