@@ -160,3 +160,20 @@ one. (Native fold supports `ref`; out of scope here like everywhere else.)
   
     let _ = fold
   end [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+It does not compile, and neither does `'a lazy_t`.
+
+  $ for payload in "'a ref" "'a lazy_t"; do
+  >   echo "type 'a t = A of $payload [@@deriving fold]" > input.ml
+  >   ocamlc -color never -w -a -c -ppx './ppx_deriving_melange_standalone.exe --as-ppx' input.ml 2>&1 | grep -o 'Unbound value [A-Za-z_.]*'
+  > done
+  Unbound value fold_ref
+  Unbound value fold_lazy_t
+
+Without a type variable, `int ref`, `int lazy_t` and `nativeint` are skipped,
+so they compile.
+
+  $ cat > input.ml <<'EOF'
+  > type t = A of int ref | B of int lazy_t | C of nativeint [@@deriving fold]
+  > EOF
+  $ ocamlc -color never -w -a -c -ppx './ppx_deriving_melange_standalone.exe --as-ppx' input.ml

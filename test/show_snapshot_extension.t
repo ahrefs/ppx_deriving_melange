@@ -145,6 +145,18 @@ Free type variables are rejected.
   Error: deriving.show doesn't support free type variables ('a) in [%show: ...]
   [1]
 
+A type wildcard is rejected.
+
+  $ cat > input.ml <<'EOF'
+  > let wildcard = [%show: _]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  File "input.ml", line 1, characters 23-24:
+  1 | let wildcard = [%show: _]
+                             ^
+  Error: deriving.show doesn't support payload type _
+  [1]
+
 [%pp: ...] is deliberately not registered (native has no inline formatter
 extension), so it passes through unexpanded.
 

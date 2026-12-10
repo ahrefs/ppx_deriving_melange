@@ -11,6 +11,18 @@ types have nothing to print.
   Error: deriving.show doesn't support abstract types
   [1]
 
+Non-variable type parameters are rejected.
+
+  $ cat > input.ml <<'EOF'
+  > type _ t = T of int [@@deriving show]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  File "input.ml", line 1, characters 5-6:
+  1 | type _ t = T of int [@@deriving show]
+           ^
+  Error: deriving.show doesn't support non-variable type parameters
+  [1]
+
 Open (extensible) types are rejected.
 
   $ cat > input.ml <<'EOF'
@@ -166,4 +178,76 @@ with a normal unbound-value error rather than an expansion-time one.
   
     let _ = pp
     and _ = show
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+It does not compile, and neither do `lazy_t` and `nativeint`.
+
+  $ for payload in "int ref" "int lazy_t" "nativeint"; do
+  >   echo "type t = A of $payload [@@deriving show]" > input.ml
+  >   ocamlc -color never -w -a -c -ppx './ppx_deriving_melange_standalone.exe --as-ppx' input.ml 2>&1 | grep -o 'Unbound value [A-Za-z_.]*'
+  > done
+  Unbound value pp_ref
+  Unbound value pp_lazy_t
+  Unbound value pp_nativeint
+
+`Nativeint.t` does not compile either: `Nativeint.pp` does not exist.
+
+  $ cat > input.ml <<'EOF'
+  > type t = A of Nativeint.t [@@deriving show]
+  > EOF
+  $ ocamlc -color never -w -a -c -ppx './ppx_deriving_melange_standalone.exe --as-ppx' input.ml 2>&1 | grep -o 'Unbound value [A-Za-z_.]*'
+  Unbound value Nativeint.pp
+
+`[@nobuiltin]` and `[@polyprinter]` have no effect.
+
+  $ cat > input.ml <<'EOF'
+  > type t = A of (int [@nobuiltin]) [@@deriving show]
+  > type u = B of (int Box.t [@polyprinter fun pp fmt x -> pp fmt x]) [@@deriving show]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  $ ocamlformat --enable-outside-detected-project --impl output.ml
+  type t = A of (int[@nobuiltin]) [@@deriving show]
+  
+  include struct
+    let _ = fun (_ : t) -> ()
+  
+    let rec pp : Stdlib.Format.formatter -> t -> unit =
+     fun fmt ->
+      fun x ->
+       match x with
+       | A a0 ->
+           Stdlib.Format.fprintf fmt "(@[<2>Input.A@ ";
+           (fun fmt x -> Stdlib.Format.fprintf fmt "%d" x) fmt a0;
+           Stdlib.Format.fprintf fmt "@])"
+    [@@ocaml.warning "-39"]
+  
+    and show : t -> string =
+     fun x -> match x with A a0 -> "(Input.A " ^ string_of_int a0 ^ ")"
+    [@@ocaml.warning "-39"]
+  
+    let _ = pp
+    and _ = show
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]
+  
+  type u = B of (int Box.t[@polyprinter fun pp fmt x -> pp fmt x])
+  [@@deriving show]
+  
+  include struct
+    let _ = fun (_ : u) -> ()
+  
+    let rec pp_u : Stdlib.Format.formatter -> u -> unit =
+     fun fmt ->
+      fun x ->
+       match x with
+       | B a0 ->
+           Stdlib.Format.fprintf fmt "(@[<2>Input.B@ ";
+           (Box.pp (fun fmt x -> Stdlib.Format.fprintf fmt "%d" x)) fmt a0;
+           Stdlib.Format.fprintf fmt "@])"
+    [@@ocaml.warning "-39"]
+  
+    and show_u : u -> string = fun x -> Stdlib.Format.asprintf "%a" pp_u x
+    [@@ocaml.warning "-39"]
+  
+    let _ = pp_u
+    and _ = show_u
   end [@@ocaml.doc "@inline"] [@@merlin.hide]

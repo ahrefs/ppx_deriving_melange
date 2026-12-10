@@ -123,6 +123,9 @@ Custom equality can be provided on payload or field types with `[@equal ...]`.
 For compatibility with native `ppx_deriving.eq`, the namespaced form
 `[@deriving.eq.equal ...]` is also accepted.
 
+Other types are rejected or do not compile: see
+[Unsupported for now](#unsupported-for-now).
+
 ## ord
 
 `ord` generates a `compare` function — the same convention native
@@ -171,9 +174,10 @@ payload or field type with `[@compare ...]`; for compatibility with native
 `ppx_deriving.ord`, the namespaced form `[@deriving.ord.compare ...]` is also
 accepted.
 
-As with `eq` and `iter`, `ref`, `lazy_t`, `nativeint`, functor-applied type
-paths, and polymorphic variant row inheritance are rejected with a clear error
-(native `ppx_deriving.ord` supports these, but they are out of scope here).
+Functor-applied type paths (`Make(Arg).t`) and polymorphic variant row
+inheritance are rejected with a clear error. `ref`, `lazy_t` and `nativeint`
+are not built in (native `ppx_deriving.ord` supports them). See
+[Unsupported for now](#unsupported-for-now).
 
 ## iter
 
@@ -392,11 +396,12 @@ Records only; every other shape (variants, abstract, open, tuple/alias, and
 polymorphic-variant manifests) is rejected with a clear error. A mutually
 recursive group is handled leniently, matching native `ppx_deriving`
 ([issue #272](https://github.com/ocaml-ppx/ppx_deriving/issues/272)): `make`
-is generated for the record members and non-record members are skipped. Two notes on the semantics that differ from native: builtin
-option/list detection matches on the bare `Lident` only, so a
-`Stdlib.option`-typed field becomes a required argument rather than an optional
-one; and a `[@default]` expression is inlined directly, so it can capture an
-argument that shares an earlier field's name.
+is generated for the record members and non-record members are skipped.
+
+Only a bare `option` or `list` type makes a field optional: an `int Option.t`
+field is a required argument, as in native. One difference from native: a
+`[@default]` expression is inlined directly, so it can capture an argument that
+shares an earlier field's name.
 
 ## show
 
@@ -422,14 +427,19 @@ val show : t -> string
 
 Naming follows the usual convention: `type t` generates `pp`/`show`,
 `type status` generates `pp_status`/`show_status`, and a reference to `Foo.t`
-uses `Foo.pp`. Parameterized types take a printer callback per type parameter,
+uses `Foo.pp` in `pp`. When `show` builds the string directly (see
+[show and Melange bundle size](#show-and-melange-bundle-size)), it uses
+`Foo.show`, so unlike native, `Foo` needs a `show` function too.
+Parameterized types take a printer callback per type parameter,
 e.g. `val show : (Stdlib.Format.formatter -> 'a -> unit) -> 'a t -> string`.
 
 ### show output
 
 Output matches native `ppx_deriving.show`, with one intentional exception:
-values longer than Format's margin (80 columns) print on a single line from
-`show`, where native wraps them (`pp` wraps exactly like native):
+when `show` builds the string directly, a long value prints on one line, where
+native wraps it at Format's margin (78 columns). `pp` wraps exactly like
+native, and so does any part that `show` prints through Format (see
+[show and Melange bundle size](#show-and-melange-bundle-size)):
 
 - constructors print as `Zero`, `(One 5)`, `(Pair (1, "a"))`; inline-record
   payloads as `Item {rank = 1; label = "x"}`
@@ -532,10 +542,11 @@ generic type applications, recursive type groups, closed polymorphic variants,
 and `list`, `option`, `array`, `result`, and `unit`), plus arrow types
 (printed as `<fun>`).
 
-As with the other derivers, `ref`, `lazy_t`, `nativeint`, functor-applied type
-paths, and polymorphic variant row inheritance are out of scope (native
-`ppx_deriving.show` supports these). `[@polyprinter]` and `[@nobuiltin]` are
-not supported either.
+Functor-applied type paths (`Make(Arg).t`) and polymorphic variant row
+inheritance are rejected with a clear error. `ref`, `lazy_t` and `nativeint`
+are not built in (native `ppx_deriving.show` supports them). See
+[Unsupported for now](#unsupported-for-now). `[@polyprinter]` and
+`[@nobuiltin]` are not supported: they have no effect.
 
 ## Expression extensions
 
@@ -586,8 +597,38 @@ extensions inherit that, so use a concrete type instead.
 
 ## Unsupported for now
 
-- polymorphic variant row inheritance
-- `enum` and the rest of `ppx_deriving.std`
+When the type is defined in a `.ml` file (not inside `sig ... end`), `eq`,
+`ord`, `show`, `iter`, `map` and `fold` reject these with a clear error:
+
+- abstract types (`type t`) and open types (`type t = ..`)
+- `type nonrec`
+- a type parameter that is not a variable, such as `type _ t`
+- objects (`< x : int >`), first-class modules (`(module S)`), `as` aliases
+  (`int as 'x`), and record fields with their own type variables
+  (`f : 'a. 'a list`)
+- open polymorphic variants (`` [> `A ] ``), polymorphic variant row
+  inheritance (`` [ base | `B ] ``), and polymorphic variant cases with several
+  payloads
+- functor-applied type paths (`Make(Arg).t`)
+- arrow types (`int -> int`) in `eq` and `ord`. `show` prints them as `<fun>`.
+
+`iter`, `map` and `fold` skip a payload type without a type variable before
+they check it, so they reject the payload types above only when one contains a
+type variable: `'a -> int` is rejected, `int -> int` and `(module S)` are not.
+
+`ref`, `lazy_t` and `nativeint` are not built in. They are treated like any
+other type: `int ref` in `eq` calls `equal_ref`, so the code does not compile
+("Unbound value equal_ref") unless you define `equal_ref` yourself or give the
+field a custom function with `[@equal ...]`.
+
+- `eq`, `ord` and `show`: also a use without a type variable, such as
+  `int ref`.
+- `iter`, `map` and `fold`: only a use with a type variable, such as `'a ref`.
+- `Nativeint.t` works in `eq` and `ord` on native OCaml, through
+  `Nativeint.equal` and `Nativeint.compare`. It does not work in `show`
+  (`Nativeint.pp` does not exist), and Melange has no `Nativeint` module.
+
+Not provided: `enum` and the rest of `ppx_deriving.std`.
 
 ## Roadmap From `ppx_deriving`
 

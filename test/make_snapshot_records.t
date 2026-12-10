@@ -131,16 +131,15 @@ identically to the plain, label-attached forms.
     let _ = make
   end [@@ocaml.doc "@inline"] [@@merlin.hide]
 
-A `Stdlib.`-qualified option is matched on bare `Lident` only, so it becomes a
-required labelled argument (documented divergence from native, which strips the
-prefix).
+Only a bare `option` field is optional. An `Option.t` field is a required
+labelled argument, as in native.
 
   $ cat > input.ml <<'EOF'
-  > type t = { value : int Stdlib.option } [@@deriving make]
+  > type t = { value : int Option.t } [@@deriving make]
   > EOF
   $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
   $ ocamlformat --enable-outside-detected-project --impl output.ml
-  type t = { value : int Stdlib.option } [@@deriving make]
+  type t = { value : int Option.t } [@@deriving make]
   
   include struct
     let _ = fun (_ : t) -> ()

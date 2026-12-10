@@ -43,7 +43,7 @@ module Inline_record = struct
 end
 
 module Primitives = struct
-  (* Two records instead of one: past Format's default 80-column margin the
+  (* Two records instead of one: past Format's default 78-column margin the
      break hints would render as newlines. *)
   type text = {
     s : string;
@@ -361,17 +361,19 @@ module Polyvariant_printer = struct
 end
 
 module Long_value_single_line = struct
-  (* Intentional divergence from native ppx_deriving.show: [show] builds the
-     string directly (so Melange bundles don't need Format), and values longer
-     than Format's margin stay on one line instead of wrapping. [pp] keeps the
-     native wrapping behavior. *)
+  (* [show] prints a long value on one line, unlike native; a part printed through Format wraps like [pp]. *)
   type t = { items : int list } [@@deriving show { with_path = false }]
+  type 'a boxed = { values : 'a list } [@@deriving show { with_path = false }]
+  type inner = int boxed [@@deriving show { with_path = false }]
+  type outer = Wrap of inner [@@deriving show { with_path = false }]
 
   let run ~assert_bool_equal =
     let items = List.init 30 (fun i -> i) in
     let expected = "{ items = [" ^ String.concat "; " (List.map string_of_int items) ^ "] }" in
     assert_bool_equal (String.equal (show { items }) expected) true;
-    assert_bool_equal (String.contains (show { items }) '\n') false
+    assert_bool_equal (String.contains (show { items }) '\n') false;
+    assert_bool_equal (String.contains (show_boxed Format.pp_print_int { values = items }) '\n') true;
+    assert_bool_equal (String.contains (show_outer (Wrap { values = items })) '\n') true
 end
 
 module Module_signature = struct
