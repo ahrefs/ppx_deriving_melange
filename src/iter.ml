@@ -19,13 +19,13 @@ let type_of_decl type_decl =
     (fun (type_param, _variance_and_injectivity) acc -> Typ.arrow Nolabel (iteration_type type_param) acc)
     type_decl.ptype_params base_type
 
-let iter_expr_of_payload_lid loc typ = function
-  | Lident name -> Exp.ident (mkloc (Lident (mangle_name ~prefix:"iter" name)) loc)
-  | Ldot (path, name) -> Exp.ident (mkloc (Ldot (path, mangle_name ~prefix:"iter" name)) loc)
+let iter_expr_of_payload_lid type_path_loc typ = function
+  | Lident name -> Exp.ident (mkloc (Lident (mangle_name ~prefix:"iter" name)) type_path_loc)
+  | Ldot (path, name) -> Exp.ident (mkloc (Ldot (path, mangle_name ~prefix:"iter" name)) type_path_loc)
   | Lapply (_left_path, _right_path) ->
     (* Unreachable: functor-applied paths are rejected in iter_expr_of_type_constructor.
        The functor-path error is covered by test/iter_snapshot_parameters.t. *)
-    Location.raise_errorf ~loc "deriving.iter doesn't support payload type %s" (format_type_for_error typ)
+    Location.raise_errorf ~loc:type_path_loc "deriving.iter doesn't support payload type %s" (format_type_for_error typ)
 
 (* iter builds [fun _ -> ()] for a type without type variables, e.g. [int]. *)
 let is_ignored_by_iter typ =
@@ -64,9 +64,9 @@ let rec iter_expr_of_core_type typ =
   | Ptyp_extension _extension -> raise_unsupported typ
   | Ptyp_open (_open_declaration, _opened_type) -> raise_unsupported typ
 
-and iter_expr_of_type_constructor loc typ type_path type_args =
+and iter_expr_of_type_constructor type_path_loc typ type_path type_args =
   let raise_unsupported typ =
-    Location.raise_errorf ~loc "deriving.iter doesn't support payload type %s" (format_type_for_error typ)
+    Location.raise_errorf ~loc:type_path_loc "deriving.iter doesn't support payload type %s" (format_type_for_error typ)
   in
   match has_functor_application type_path, type_path, type_args with
   | true, _type_path, _type_args -> raise_unsupported typ
@@ -76,14 +76,14 @@ and iter_expr_of_type_constructor loc typ type_path type_args =
   | false, Lident "result", [ ok_typ; error_typ ] -> result_iter ok_typ error_typ
   | false, Lident _type_name, _first_type_arg :: _remaining_type_args ->
     Exp.apply
-      (iter_expr_of_payload_lid loc typ type_path)
+      (iter_expr_of_payload_lid type_path_loc typ type_path)
       (List.map (fun type_arg -> Nolabel, iter_expr_of_core_type type_arg) type_args)
-  | false, Lident _type_name, [] -> iter_expr_of_payload_lid loc typ type_path
+  | false, Lident _type_name, [] -> iter_expr_of_payload_lid type_path_loc typ type_path
   | false, Ldot (_parent_path, _type_name), _first_type_arg :: _remaining_type_args ->
     Exp.apply
-      (iter_expr_of_payload_lid loc typ type_path)
+      (iter_expr_of_payload_lid type_path_loc typ type_path)
       (List.map (fun type_arg -> Nolabel, iter_expr_of_core_type type_arg) type_args)
-  | false, Ldot (_parent_path, _type_name), [] -> iter_expr_of_payload_lid loc typ type_path
+  | false, Ldot (_parent_path, _type_name), [] -> iter_expr_of_payload_lid type_path_loc typ type_path
   | false, Lapply (_left_path, _right_path), _type_args -> raise_unsupported typ
 
 and list_iter element_typ =
