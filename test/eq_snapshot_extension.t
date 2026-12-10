@@ -88,6 +88,18 @@ expression, so the type must be closed.
   Error: deriving.eq doesn't support free type variables ('a) in [%eq: ...]
   [1]
 
+A type wildcard is rejected.
+
+  $ cat > input.ml <<'EOF'
+  > let wildcard = [%eq: _]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  File "input.ml", line 1, characters 21-22:
+  1 | let wildcard = [%eq: _]
+                           ^
+  Error: deriving.eq doesn't support payload type _
+  [1]
+
 Payload shapes the deriver rejects are rejected in the extension too.
 
   $ cat > input.ml <<'EOF'

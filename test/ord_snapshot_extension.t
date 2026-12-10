@@ -82,6 +82,18 @@ Free type variables are rejected.
   Error: deriving.ord doesn't support free type variables ('a) in [%ord: ...]
   [1]
 
+A type wildcard is rejected.
+
+  $ cat > input.ml <<'EOF'
+  > let wildcard = [%ord: _]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  File "input.ml", line 1, characters 22-23:
+  1 | let wildcard = [%ord: _]
+                            ^
+  Error: deriving.ord doesn't support payload type _
+  [1]
+
 [%compare: ...] is deliberately not registered (native has no such extension,
 and ppx_compare owns that name in many pipelines), so it passes through
 unexpanded.
