@@ -9,17 +9,12 @@ let deriver = "fold"
 let fold_name type_decl = mangle_type_decl ~prefix:"fold" type_decl
 let type_parameter_fold_name typ = "poly_" ^ type_parameter_name ~deriver typ
 
-let input_type_variable_names type_decl =
-  List.map
-    (fun (type_param, _variance_and_injectivity) -> type_parameter_name ~deriver type_param)
-    type_decl.ptype_params
-
 (* The accumulator gets its own type variable: ('acc -> 'a -> 'acc) -> 'acc ->
    'a t -> 'acc, one accumulator shared by every callback. Its name is the
    first free letter not used by the declared parameters ('a t -> 'b;
    ('a, 'b) t -> 'c; ('b, 'c) t -> 'a), with numbered suffixes past 'z'. *)
 let accumulator_type_variable_name type_decl =
-  let input_names = input_type_variable_names type_decl in
+  let input_names = get_type_parameter_names ~deriver type_decl in
   let candidate index =
     let letter = String.make 1 (Char.chr (Char.code 'a' + (index mod 26))) in
     match index / 26 with
@@ -48,10 +43,11 @@ let type_of_decl type_decl =
    other's variables or fail the occur check when one declaration instantiates
    a sibling at a composite argument. Unlike map, every fold binding has at
    least one variable to quantify — the accumulator — so zero-parameter
-   declarations are quantified too. *)
+   declarations are quantified too. A group with a constraint or a GADT like
+   [I : int -> int t] gets no annotation, as in native: ['a.] fails there. *)
 let annotation_of_decl type_decl =
   let typ = type_of_decl type_decl in
-  let variable_names = input_type_variable_names type_decl @ [ accumulator_type_variable_name type_decl ] in
+  let variable_names = get_type_parameter_names ~deriver type_decl @ [ accumulator_type_variable_name type_decl ] in
   Typ.poly (List.map (fun name -> mkloc name type_decl.ptype_loc) variable_names) typ
 
 let fold_expr_of_payload_lid loc typ = function
@@ -241,7 +237,7 @@ let expr_of_variant constructors =
   build_fun_with_parameter_location Nolabel None (pvar "acc")
     (build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.match_ [%expr x] cases))
 
-let str_of_type ~deriver
+let str_of_type ~deriver ~has_restricted_type
   ({
      ptype_name = _type_name;
      ptype_params;
@@ -270,7 +266,7 @@ let str_of_type ~deriver
   [
     Vb.mk
       ~attrs:[ warning_attribute "-39" ]
-      (Pat.constraint_ (pvar (fold_name type_decl)) (annotation_of_decl type_decl))
+      (build_function_pattern ~has_restricted_type (fold_name type_decl) (annotation_of_decl type_decl))
       fold_exp;
   ]
 
@@ -281,8 +277,9 @@ let sig_of_type type_decl =
 let str_type_decl ~deriver =
   Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt (rec_flag, type_decls) ->
     reject_nonrec_type_declarations ~deriver ~ctxt rec_flag;
+    let has_restricted_type = lazy (has_type_with_restricted_parameters type_decls) in
     point_generated_code_at (Expansion_context.Deriver.derived_item_loc ctxt) @@ fun loc ->
-    [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver) type_decls)) ])
+    [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver ~has_restricted_type) type_decls)) ])
 
 let sig_type_decl =
   Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt:_expansion_context (_rec_flag, type_decls) ->

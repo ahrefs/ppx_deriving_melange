@@ -192,3 +192,36 @@ Snapshot generated signatures.
     val compare_status : status -> status -> int
   end
   [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+A type with a constraint keeps a plain 'a, even when its group uses it at int.
+
+  $ cat > input.ml <<'EOF'
+  > type 'a constrained = Value of 'a constraint 'a = int
+  > and t = Wrapped of int constrained [@@deriving ord]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  $ ocamlformat --enable-outside-detected-project --impl output.ml
+  type 'a constrained = Value of 'a constraint 'a = int
+  and t = Wrapped of int constrained [@@deriving ord]
+  
+  include struct
+    let _ = fun (_ : 'a constrained) -> ()
+    let _ = fun (_ : t) -> ()
+  
+    let rec compare_constrained :
+        ('a -> 'a -> int) -> 'a constrained -> 'a constrained -> int =
+     fun poly_a ->
+      fun a -> fun b -> match (a, b) with Value a0, Value b0 -> poly_a a0 b0
+    [@@ocaml.warning "-39"]
+  
+    and compare : t -> t -> int =
+     fun a ->
+      fun b ->
+       match (a, b) with
+       | Wrapped a0, Wrapped b0 ->
+           (compare_constrained (fun (a : int) b -> Stdlib.compare a b)) a0 b0
+    [@@ocaml.warning "-39"]
+  
+    let _ = compare_constrained
+    and _ = compare
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]

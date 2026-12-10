@@ -537,6 +537,118 @@ module Expression_extension = struct
     assert_bool_equal ([%derive.eq: int] 1 1) true
 end
 
+module Two_type_arguments = struct
+  type 'a box = Box of 'a
+
+  and t =
+    | Numbers of int box
+    | Words of string box
+  [@@deriving eq]
+
+  let run ~assert_bool_equal =
+    assert_bool_equal (equal (Words (Box "a")) (Words (Box "a"))) true;
+    assert_bool_equal (equal (Numbers (Box 1)) (Numbers (Box 2))) false
+end
+
+module Nested_type_argument = struct
+  type 'a nested =
+    | Leaf of 'a
+    | Node of ('a * 'a) nested
+  [@@deriving eq]
+
+  let equal_int (a : int) b = a = b
+
+  let run ~assert_bool_equal =
+    assert_bool_equal (equal_nested equal_int (Node (Leaf (1, 2))) (Node (Leaf (1, 2)))) true;
+    assert_bool_equal (equal_nested equal_int (Node (Leaf (1, 2))) (Node (Leaf (1, 3)))) false
+end
+
+module Constrained_parameter = struct
+  type 'a constrained = Value of 'a constraint 'a = int
+  and t = Wrapped of int constrained [@@deriving eq]
+
+  let run ~assert_bool_equal =
+    assert_bool_equal (equal (Wrapped (Value 1)) (Wrapped (Value 1))) true;
+    assert_bool_equal (equal (Wrapped (Value 1)) (Wrapped (Value 2))) false
+end
+
+module Gadt_return_type = struct
+  type 'a gadt = Int : int -> int gadt
+  and t = Wrapped of int gadt [@@deriving eq]
+
+  let run ~assert_bool_equal =
+    assert_bool_equal (equal (Wrapped (Int 1)) (Wrapped (Int 1))) true;
+    assert_bool_equal (equal (Wrapped (Int 1)) (Wrapped (Int 2))) false
+end
+
+module Inherited_constraint = struct
+  type 'a only_int = Only_int of 'a constraint 'a = int [@@deriving eq]
+  type 'a uses = Uses of 'a only_int [@@deriving eq]
+
+  let equal_int (a : int) b = a = b
+
+  let run ~assert_bool_equal =
+    assert_bool_equal (equal_uses equal_int (Uses (Only_int 1)) (Uses (Only_int 1))) true;
+    assert_bool_equal (equal_uses equal_int (Uses (Only_int 1)) (Uses (Only_int 2))) false
+end
+
+module Gadt_syntax_return_type = struct
+  type 'a box = Box : 'a -> 'a box
+
+  and t =
+    | Numbers of int box
+    | Words of string box
+  [@@deriving eq]
+
+  let run ~assert_bool_equal =
+    assert_bool_equal (equal (Words (Box "a")) (Words (Box "a"))) true;
+    assert_bool_equal (equal (Numbers (Box 1)) (Numbers (Box 2))) false
+end
+
+module Swapped_arguments = struct
+  type ('a, 'b) pair =
+    | Pair of 'a * 'b
+    | Swapped of ('b, 'a) pair
+  [@@deriving eq]
+
+  let equal_int (a : int) b = a = b
+  let equal_string (a : string) b = a = b
+
+  let run ~assert_bool_equal =
+    let value = Swapped (Pair ("a", 1)) in
+    assert_bool_equal (equal_pair equal_int equal_string value value) true;
+    assert_bool_equal (equal_pair equal_int equal_string value (Swapped (Pair ("a", 2)))) false
+end
+
+module Gadt_used_by_other_type = struct
+  type 'a box = Box of 'a gadt
+
+  and 'b gadt =
+    | Value : 'b -> 'b gadt
+    | Int : int -> int gadt
+
+  and t = Wrapped of int box [@@deriving eq]
+
+  let run ~assert_bool_equal =
+    assert_bool_equal (equal (Wrapped (Box (Int 1))) (Wrapped (Box (Int 1)))) true;
+    assert_bool_equal (equal (Wrapped (Box (Value 1))) (Wrapped (Box (Int 1)))) false
+end
+
+module Parameters_tied_through_other_type = struct
+  type ('a, 'b) t =
+    | Left of 'a box
+    | Right of 'b box
+
+  and 'c box = Box of 'c [@@deriving eq]
+
+  let equal_int (a : int) b = a = b
+  let equal_string (a : string) b = a = b
+
+  let run ~assert_bool_equal =
+    assert_bool_equal (equal equal_int equal_string (Left (Box 1)) (Left (Box 1))) true;
+    assert_bool_equal (equal equal_int equal_string (Right (Box "a")) (Right (Box "b"))) false
+end
+
 let all : Test_case.t list =
   [
     { name = "variant"; run = Variant.run };
@@ -568,4 +680,13 @@ let all : Test_case.t list =
     { name = "generic_application_alias"; run = Generic_application_alias.run };
     { name = "fragile_match_regression"; run = Fragile_match_regression.run };
     { name = "expression_extension"; run = Expression_extension.run };
+    { name = "two_type_arguments"; run = Two_type_arguments.run };
+    { name = "nested_type_argument"; run = Nested_type_argument.run };
+    { name = "constrained_parameter"; run = Constrained_parameter.run };
+    { name = "gadt_return_type"; run = Gadt_return_type.run };
+    { name = "inherited_constraint"; run = Inherited_constraint.run };
+    { name = "gadt_syntax_return_type"; run = Gadt_syntax_return_type.run };
+    { name = "swapped_arguments"; run = Swapped_arguments.run };
+    { name = "gadt_used_by_other_type"; run = Gadt_used_by_other_type.run };
+    { name = "parameters_tied_through_other_type"; run = Parameters_tied_through_other_type.run };
   ]

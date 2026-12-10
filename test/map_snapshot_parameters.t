@@ -165,3 +165,62 @@ Snapshot generated signatures.
     val map_status : status -> status
   end
   [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+A group with a constraint or a GADT gets no annotation, as in native: 'a. fails
+there.
+
+  $ cat > input.ml <<'EOF'
+  > type 'a constrained = Value of 'a constraint 'a = int [@@deriving map]
+  > type 'a gadt = Int : int -> int gadt [@@deriving map]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  $ ocamlformat --enable-outside-detected-project --impl output.ml
+  type 'a constrained = Value of 'a constraint 'a = int [@@deriving map]
+  
+  include struct
+    let _ = fun (_ : 'a constrained) -> ()
+  
+    let rec map_constrained poly_a =
+     fun x -> match x with Value a0 -> Value (poly_a a0)
+    [@@ocaml.warning "-39"]
+  
+    let _ = map_constrained
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]
+  
+  type 'a gadt = Int : int -> int gadt [@@deriving map]
+  
+  include struct
+    let _ = fun (_ : 'a gadt) -> ()
+  
+    let rec map_gadt poly_a =
+     fun x -> match x with Int a0 -> Int ((fun x -> x) a0)
+    [@@ocaml.warning "-39"]
+  
+    let _ = map_gadt
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+GADT-style constructors with another variable name or _, Empty : 'b t and
+Nothing : _ t, are not GADTs: map keeps its 'a 'b. annotation.
+
+  $ cat > input.ml <<'EOF'
+  > type 'a t = Empty : 'b t | Nothing : _ t | Node : ('a * 'a) t -> 'a t [@@deriving map]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  $ ocamlformat --enable-outside-detected-project --impl output.ml
+  type 'a t = Empty : 'b t | Nothing : _ t | Node : ('a * 'a) t -> 'a t
+  [@@deriving map]
+  
+  include struct
+    let _ = fun (_ : 'a t) -> ()
+  
+    let rec map : 'a 'b. ('a -> 'b) -> 'a t -> 'b t =
+     fun poly_a ->
+      fun x ->
+       match x with
+       | Empty -> Empty
+       | Nothing -> Nothing
+       | Node a0 -> Node ((map (fun (a0, a1) -> (poly_a a0, poly_a a1))) a0)
+    [@@ocaml.warning "-39"]
+  
+    let _ = map
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]

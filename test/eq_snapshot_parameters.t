@@ -191,3 +191,83 @@ Snapshot generated names for `t` and non-`t` type declarations.
   
     let _ = equal_status
   end [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+A type with a constraint keeps a plain 'a, even when its group uses it at int.
+
+  $ cat > input.ml <<'EOF'
+  > type 'a constrained = Value of 'a constraint 'a = int
+  > and t = Wrapped of int constrained [@@deriving eq]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  $ ocamlformat --enable-outside-detected-project --impl output.ml
+  type 'a constrained = Value of 'a constraint 'a = int
+  and t = Wrapped of int constrained [@@deriving eq]
+  
+  include struct
+    let _ = fun (_ : 'a constrained) -> ()
+    let _ = fun (_ : t) -> ()
+  
+    let rec equal_constrained :
+        ('a -> 'a -> bool) -> 'a constrained -> 'a constrained -> bool =
+     fun poly_a ->
+      fun a -> fun b -> match (a, b) with Value a0, Value b0 -> poly_a a0 b0
+    [@@ocaml.warning "-39"]
+  
+    and equal : t -> t -> bool =
+     fun a ->
+      fun b ->
+       match (a, b) with
+       | Wrapped a0, Wrapped b0 ->
+           (equal_constrained (fun (a : int) b -> a = b)) a0 b0
+    [@@ocaml.warning "-39"]
+  
+    let _ = equal_constrained
+    and _ = equal
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+A group with a GADT keeps a plain 'a, even when it uses a type at int.
+
+  $ cat > input.ml <<'EOF'
+  > type 'a box = Box of 'a gadt
+  > and 'b gadt = Value : 'b -> 'b gadt | Int : int -> int gadt
+  > and t = Wrapped of int box [@@deriving eq]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  $ ocamlformat --enable-outside-detected-project --impl output.ml
+  type 'a box = Box of 'a gadt
+  and 'b gadt = Value : 'b -> 'b gadt | Int : int -> int gadt
+  and t = Wrapped of int box [@@deriving eq]
+  
+  include struct
+    let _ = fun (_ : 'a box) -> ()
+    let _ = fun (_ : 'b gadt) -> ()
+    let _ = fun (_ : t) -> ()
+  
+    let rec equal_box : ('a -> 'a -> bool) -> 'a box -> 'a box -> bool =
+     fun poly_a ->
+      fun a ->
+       fun b -> match (a, b) with Box a0, Box b0 -> (equal_gadt poly_a) a0 b0
+    [@@ocaml.warning "-39"]
+  
+    and equal_gadt : ('b -> 'b -> bool) -> 'b gadt -> 'b gadt -> bool =
+     fun poly_b ->
+      fun a ->
+       fun b ->
+        match (a, b) with
+        | Value a0, Value b0 -> poly_b a0 b0
+        | Int a0, Int b0 -> (fun (a : int) b -> a = b) a0 b0
+        | Value _0, _ -> false
+        | Int _0, _ -> false
+    [@@ocaml.warning "-39"]
+  
+    and equal : t -> t -> bool =
+     fun a ->
+      fun b ->
+       match (a, b) with
+       | Wrapped a0, Wrapped b0 -> (equal_box (fun (a : int) b -> a = b)) a0 b0
+    [@@ocaml.warning "-39"]
+  
+    let _ = equal_box
+    and _ = equal_gadt
+    and _ = equal
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]

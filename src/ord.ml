@@ -334,7 +334,7 @@ let eta_expand_comparison compare_expr =
   let loc = !default_loc in
   if is_syntactic_function compare_expr then compare_expr else [%expr fun a b -> [%e compare_expr] a b]
 
-let str_of_type ~deriver
+let str_of_type ~deriver ~is_polymorphic_group
   ({
      ptype_name = _type_name;
      ptype_params;
@@ -360,11 +360,9 @@ let str_of_type ~deriver
         build_fun_with_parameter_location Nolabel None (pvar (type_parameter_compare_name type_param)) acc)
       ptype_params compare_exp
   in
+  let compare_type = type_of_decl type_decl |> make_type_polymorphic ~deriver ~is_polymorphic_group type_decl in
   [
-    Vb.mk
-      ~attrs:[ warning_attribute "-39" ]
-      (Pat.constraint_ (pvar (compare_name type_decl)) (type_of_decl type_decl))
-      compare_exp;
+    Vb.mk ~attrs:[ warning_attribute "-39" ] (Pat.constraint_ (pvar (compare_name type_decl)) compare_type) compare_exp;
   ]
 
 let sig_of_type type_decl =
@@ -374,8 +372,11 @@ let sig_of_type type_decl =
 let str_type_decl ~deriver =
   Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt (rec_flag, type_decls) ->
     reject_nonrec_type_declarations ~deriver ~ctxt rec_flag;
+    let is_polymorphic_group =
+      lazy (is_polymorphic_annotation_needed ~is_use_ignored:(fun _use_type -> false) type_decls)
+    in
     point_generated_code_at (Expansion_context.Deriver.derived_item_loc ctxt) @@ fun loc ->
-    [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver) type_decls)) ])
+    [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver ~is_polymorphic_group) type_decls)) ])
 
 let sig_type_decl =
   Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt:_expansion_context (_rec_flag, type_decls) ->

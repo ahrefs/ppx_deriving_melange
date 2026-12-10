@@ -262,3 +262,57 @@ Snapshot generated signatures (pp + show; with_path is accepted and ignored).
     val show_status : status -> string
   end
   [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+A type with a constraint keeps a plain 'a, even when its group uses it at int.
+
+  $ cat > input.ml <<'EOF'
+  > type 'a constrained = Value of 'a constraint 'a = int
+  > and t = Wrapped of int constrained [@@deriving show]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  $ ocamlformat --enable-outside-detected-project --impl output.ml
+  type 'a constrained = Value of 'a constraint 'a = int
+  and t = Wrapped of int constrained [@@deriving show]
+  
+  include struct
+    let _ = fun (_ : 'a constrained) -> ()
+    let _ = fun (_ : t) -> ()
+  
+    let rec pp_constrained :
+        (Stdlib.Format.formatter -> 'a -> unit) ->
+        Stdlib.Format.formatter ->
+        'a constrained ->
+        unit =
+     fun poly_a ->
+      fun fmt ->
+       fun x ->
+        match x with
+        | Value a0 ->
+            Stdlib.Format.fprintf fmt "(@[<2>Input.Value@ ";
+            poly_a fmt a0;
+            Stdlib.Format.fprintf fmt "@])"
+    [@@ocaml.warning "-39"]
+  
+    and show_constrained :
+        (Stdlib.Format.formatter -> 'a -> unit) -> 'a constrained -> string =
+     fun poly_a -> fun x -> Stdlib.Format.asprintf "%a" (pp_constrained poly_a) x
+    [@@ocaml.warning "-39"]
+  
+    and pp : Stdlib.Format.formatter -> t -> unit =
+     fun fmt ->
+      fun x ->
+       match x with
+       | Wrapped a0 ->
+           Stdlib.Format.fprintf fmt "(@[<2>Input.Wrapped@ ";
+           (pp_constrained (fun fmt x -> Stdlib.Format.fprintf fmt "%d" x)) fmt a0;
+           Stdlib.Format.fprintf fmt "@])"
+    [@@ocaml.warning "-39"]
+  
+    and show : t -> string = fun x -> Stdlib.Format.asprintf "%a" pp x
+    [@@ocaml.warning "-39"]
+  
+    let _ = pp_constrained
+    and _ = show_constrained
+    and _ = pp
+    and _ = show
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]

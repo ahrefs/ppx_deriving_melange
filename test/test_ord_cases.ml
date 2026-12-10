@@ -312,6 +312,41 @@ module Expression_extension = struct
     assert_bool_equal ([%derive.ord: int] 1 1 = 0) true
 end
 
+module Two_type_arguments = struct
+  type 'a box = Box of 'a
+
+  and t =
+    | Numbers of int box
+    | Words of string box
+  [@@deriving ord]
+
+  let run ~assert_bool_equal =
+    assert_bool_equal (compare (Words (Box "a")) (Words (Box "a")) = 0) true;
+    assert_bool_equal (compare (Words (Box "a")) (Words (Box "b")) < 0) true
+end
+
+module Nested_type_argument = struct
+  type 'a nested =
+    | Leaf of 'a
+    | Node of ('a * 'a) nested
+  [@@deriving ord]
+
+  let compare_int (a : int) b = Stdlib.compare a b
+
+  let run ~assert_bool_equal =
+    assert_bool_equal (compare_nested compare_int (Node (Leaf (1, 2))) (Node (Leaf (1, 2))) = 0) true;
+    assert_bool_equal (compare_nested compare_int (Node (Leaf (1, 2))) (Node (Leaf (1, 3))) < 0) true
+end
+
+module Constrained_parameter = struct
+  type 'a constrained = Value of 'a constraint 'a = int
+  and t = Wrapped of int constrained [@@deriving ord]
+
+  let run ~assert_bool_equal =
+    assert_bool_equal (compare (Wrapped (Value 1)) (Wrapped (Value 1)) = 0) true;
+    assert_bool_equal (compare (Wrapped (Value 1)) (Wrapped (Value 2)) < 0) true
+end
+
 let all : Test_case.t list =
   [
     { name = "variant_ordering"; run = Variant_ordering.run };
@@ -335,4 +370,7 @@ let all : Test_case.t list =
     { name = "generic_application_alias"; run = Generic_application_alias.run };
     { name = "fragile_match_regression"; run = Fragile_match_regression.run };
     { name = "expression_extension"; run = Expression_extension.run };
+    { name = "two_type_arguments"; run = Two_type_arguments.run };
+    { name = "nested_type_argument"; run = Nested_type_argument.run };
+    { name = "constrained_parameter"; run = Constrained_parameter.run };
   ]

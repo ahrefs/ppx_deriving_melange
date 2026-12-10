@@ -168,3 +168,29 @@ Snapshot generated signatures.
     val iter_status : status -> unit
   end
   [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+A type with a constraint keeps a plain 'a, even when its group uses it at int.
+
+  $ cat > input.ml <<'EOF'
+  > type 'a constrained = Value of 'a constraint 'a = int
+  > and t = Wrapped of int constrained [@@deriving iter]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  $ ocamlformat --enable-outside-detected-project --impl output.ml
+  type 'a constrained = Value of 'a constraint 'a = int
+  and t = Wrapped of int constrained [@@deriving iter]
+  
+  include struct
+    let _ = fun (_ : 'a constrained) -> ()
+    let _ = fun (_ : t) -> ()
+  
+    let rec iter_constrained : ('a -> unit) -> 'a constrained -> unit =
+     fun poly_a -> fun x -> match x with Value a0 -> poly_a a0
+    [@@ocaml.warning "-39"]
+  
+    and iter : t -> unit = fun x -> match x with Wrapped a0 -> (fun _ -> ()) a0
+    [@@ocaml.warning "-39"]
+  
+    let _ = iter_constrained
+    and _ = iter
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]

@@ -466,6 +466,18 @@ module Module_signature = struct
   let run ~assert_bool_equal = assert_bool_equal (M.fold ( + ) 1 (M.Wrap 4) = 5) true
 end
 
+module Constrained_parameter = struct
+  type 'a constrained = Value of 'a constraint 'a = int [@@deriving fold]
+
+  let run ~assert_bool_equal = assert_bool_equal (fold_constrained ( + ) 10 (Value 1) = 11) true
+end
+
+module Gadt_return_type = struct
+  type 'a gadt = Int : int -> int gadt [@@deriving fold]
+
+  let run ~assert_bool_equal = assert_bool_equal (fold_gadt ( + ) 10 (Int 1) = 10) true
+end
+
 let all : Test_case.t list =
   [
     { name = "parameterized_variant"; run = Parameterized_variant.run };
@@ -503,4 +515,6 @@ let all : Test_case.t list =
     { name = "recursive_polymorphic_variant"; run = Recursive_polymorphic_variant.run };
     { name = "status_naming"; run = Status_naming.run };
     { name = "module_signature"; run = Module_signature.run };
+    { name = "constrained_parameter"; run = Constrained_parameter.run };
+    { name = "gadt_return_type"; run = Gadt_return_type.run };
   ]

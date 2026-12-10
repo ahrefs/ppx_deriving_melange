@@ -27,6 +27,12 @@ let iter_expr_of_payload_lid loc typ = function
        The functor-path error is covered by test/iter_snapshot_parameters.t. *)
     Location.raise_errorf ~loc "deriving.iter doesn't support payload type %s" (format_type_for_error typ)
 
+(* iter builds [fun _ -> ()] for a type without type variables, e.g. [int]. *)
+let is_ignored_by_iter typ =
+  match free_type_variables typ with
+  | [] -> true
+  | _first_free_variable :: _remaining_free_variables -> false
+
 let sequence_iterations iterations =
   let loc = !default_loc in
   match iterations with
@@ -38,9 +44,9 @@ let rec iter_expr_of_core_type typ =
   let raise_unsupported typ =
     Location.raise_errorf ~loc:typ.ptyp_loc "deriving.iter doesn't support payload type %s" (format_type_for_error typ)
   in
-  match free_type_variables typ with
-  | [] -> [%expr fun _ -> ()]
-  | _first_free_variable :: _remaining_free_variables ->
+  match is_ignored_by_iter typ with
+  | true -> [%expr fun _ -> ()]
+  | false ->
   match typ.ptyp_desc with
   | Ptyp_constr ({ txt = type_path; loc = type_path_loc }, type_args) ->
     iter_expr_of_type_constructor type_path_loc typ type_path type_args
@@ -194,7 +200,7 @@ let expr_of_variant constructors =
   let cases = List.map constructor_case constructors in
   build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
 
-let str_of_type ~deriver
+let str_of_type ~deriver ~is_polymorphic_group
   ({
      ptype_name = _type_name;
      ptype_params;
@@ -220,12 +226,8 @@ let str_of_type ~deriver
         build_fun_with_parameter_location Nolabel None (pvar (type_parameter_iter_name type_param)) acc)
       ptype_params iter_exp
   in
-  [
-    Vb.mk
-      ~attrs:[ warning_attribute "-39" ]
-      (Pat.constraint_ (pvar (iter_name type_decl)) (type_of_decl type_decl))
-      iter_exp;
-  ]
+  let iter_type = type_of_decl type_decl |> make_type_polymorphic ~deriver ~is_polymorphic_group type_decl in
+  [ Vb.mk ~attrs:[ warning_attribute "-39" ] (Pat.constraint_ (pvar (iter_name type_decl)) iter_type) iter_exp ]
 
 let sig_of_type type_decl =
   point_generated_code_at type_decl.ptype_loc @@ fun _loc ->
@@ -234,8 +236,9 @@ let sig_of_type type_decl =
 let str_type_decl ~deriver =
   Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt (rec_flag, type_decls) ->
     reject_nonrec_type_declarations ~deriver ~ctxt rec_flag;
+    let is_polymorphic_group = lazy (is_polymorphic_annotation_needed ~is_use_ignored:is_ignored_by_iter type_decls) in
     point_generated_code_at (Expansion_context.Deriver.derived_item_loc ctxt) @@ fun loc ->
-    [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver) type_decls)) ])
+    [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver ~is_polymorphic_group) type_decls)) ])
 
 let sig_type_decl =
   Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt:_expansion_context (_rec_flag, type_decls) ->

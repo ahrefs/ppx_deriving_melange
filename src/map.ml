@@ -9,17 +9,12 @@ let deriver = "map"
 let map_name type_decl = mangle_type_decl ~prefix:"map" type_decl
 let type_parameter_map_name typ = "poly_" ^ type_parameter_name ~deriver typ
 
-let input_type_variable_names type_decl =
-  List.map
-    (fun (type_param, _variance_and_injectivity) -> type_parameter_name ~deriver type_param)
-    type_decl.ptype_params
-
 (* map is the only deriver whose signature needs distinct result type
    variables: ('a -> 'b) -> 'a t -> 'b t. Output names are the first free
    letters not used by the declared parameters ('a -> 'b; ('a, 'b) -> ('c, 'd);
    ('k, 'v) -> ('a, 'b)), with numbered suffixes past 'z'. *)
 let output_type_variable_names type_decl =
-  let input_names = input_type_variable_names type_decl in
+  let input_names = get_type_parameter_names ~deriver type_decl in
   let candidate index =
     let letter = String.make 1 (Char.chr (Char.code 'a' + (index mod 26))) in
     match index / 26 with
@@ -53,10 +48,12 @@ let type_of_decl type_decl =
    input and output variables (collapsing map to 'a -> 'a when parameter names
    differ) or fail the occur check when one declaration instantiates a sibling
    at a composite argument. The explicit quantifier scopes the variables per
-   binding and permits polymorphic recursion across the group. *)
+   binding and permits polymorphic recursion across the group. A group with a
+   constraint or a GADT like [I : int -> int t] gets no annotation, as in
+   native: ['a.] fails there. *)
 let annotation_of_decl type_decl =
   let typ = type_of_decl type_decl in
-  match input_type_variable_names type_decl @ output_type_variable_names type_decl with
+  match get_type_parameter_names ~deriver type_decl @ output_type_variable_names type_decl with
   | [] -> typ
   | _first_variable :: _remaining_variables as variable_names ->
     Typ.poly (List.map (fun name -> mkloc name type_decl.ptype_loc) variable_names) typ
@@ -240,7 +237,7 @@ let expr_of_variant constructors =
   let cases = List.map constructor_case constructors in
   build_fun_with_parameter_location Nolabel None (pvar "x") (Exp.match_ [%expr x] cases)
 
-let str_of_type ~deriver
+let str_of_type ~deriver ~has_restricted_type
   ({
      ptype_name = _type_name;
      ptype_params;
@@ -269,7 +266,7 @@ let str_of_type ~deriver
   [
     Vb.mk
       ~attrs:[ warning_attribute "-39" ]
-      (Pat.constraint_ (pvar (map_name type_decl)) (annotation_of_decl type_decl))
+      (build_function_pattern ~has_restricted_type (map_name type_decl) (annotation_of_decl type_decl))
       map_exp;
   ]
 
@@ -280,8 +277,9 @@ let sig_of_type type_decl =
 let str_type_decl ~deriver =
   Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt (rec_flag, type_decls) ->
     reject_nonrec_type_declarations ~deriver ~ctxt rec_flag;
+    let has_restricted_type = lazy (has_type_with_restricted_parameters type_decls) in
     point_generated_code_at (Expansion_context.Deriver.derived_item_loc ctxt) @@ fun loc ->
-    [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver) type_decls)) ])
+    [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver ~has_restricted_type) type_decls)) ])
 
 let sig_type_decl =
   Deriving.Generator.V2.make Deriving.Args.empty (fun ~ctxt:_expansion_context (_rec_flag, type_decls) ->
