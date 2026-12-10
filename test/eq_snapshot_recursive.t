@@ -110,8 +110,8 @@ right-hand side.
      fun a b -> (equal_poly_abs (fun (a : float) b -> a = b)) a b
     [@@ocaml.warning "-39"]
   
-    and equal_poly_abs : ('a -> 'a -> bool) -> 'a poly_abs -> 'a poly_abs -> bool
-        =
+    and equal_poly_abs :
+        'a. ('a -> 'a -> bool) -> 'a poly_abs -> 'a poly_abs -> bool =
      fun poly_a -> fun a b -> poly_a a b
     [@@ocaml.warning "-39"]
   
@@ -140,4 +140,138 @@ right-hand side.
   
     let _ = equal_a
     and _ = equal_b
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+Types that use each other with other variable names keep a plain 'a.
+
+  $ cat > input.ml <<'EOF'
+  > type 'a tree = Leaf of 'a | Node of 'a forest
+  > and 'b forest = Forest of 'b tree list [@@deriving eq]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  $ ocamlformat --enable-outside-detected-project --impl output.ml
+  type 'a tree = Leaf of 'a | Node of 'a forest
+  and 'b forest = Forest of 'b tree list [@@deriving eq]
+  
+  include struct
+    let _ = fun (_ : 'a tree) -> ()
+    let _ = fun (_ : 'b forest) -> ()
+  
+    let rec equal_tree : ('a -> 'a -> bool) -> 'a tree -> 'a tree -> bool =
+     fun poly_a ->
+      fun a ->
+       fun b ->
+        match (a, b) with
+        | Leaf a0, Leaf b0 -> poly_a a0 b0
+        | Node a0, Node b0 -> (equal_forest poly_a) a0 b0
+        | Leaf _0, _ -> false
+        | Node _0, _ -> false
+    [@@ocaml.warning "-39"]
+  
+    and equal_forest : ('b -> 'b -> bool) -> 'b forest -> 'b forest -> bool =
+     fun poly_b ->
+      fun a ->
+       fun b ->
+        match (a, b) with
+        | Forest a0, Forest b0 ->
+            (let rec loop x y =
+               match (x, y) with
+               | [], [] -> true
+               | a :: x, b :: y -> (equal_tree poly_b) a b && loop x y
+               | [], _head :: _tail -> false
+               | _head :: _tail, [] -> false
+             in
+             fun x y -> loop x y)
+              a0 b0
+    [@@ocaml.warning "-39"]
+  
+    let _ = equal_tree
+    and _ = equal_forest
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+Two parameters of one type tied through another type: equal and equal_box both
+get their own 'a.
+
+  $ cat > input.ml <<'EOF'
+  > type ('a, 'b) t = Left of 'a box | Right of 'b box
+  > and 'c box = Box of 'c [@@deriving eq]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  $ ocamlformat --enable-outside-detected-project --impl output.ml
+  type ('a, 'b) t = Left of 'a box | Right of 'b box
+  and 'c box = Box of 'c [@@deriving eq]
+  
+  include struct
+    let _ = fun (_ : ('a, 'b) t) -> ()
+    let _ = fun (_ : 'c box) -> ()
+  
+    let rec equal :
+        'a 'b.
+        ('a -> 'a -> bool) ->
+        ('b -> 'b -> bool) ->
+        ('a, 'b) t ->
+        ('a, 'b) t ->
+        bool =
+     fun poly_a ->
+      fun poly_b ->
+       fun a ->
+        fun b ->
+         match (a, b) with
+         | Left a0, Left b0 -> (equal_box poly_a) a0 b0
+         | Right a0, Right b0 -> (equal_box poly_b) a0 b0
+         | Left _0, _ -> false
+         | Right _0, _ -> false
+    [@@ocaml.warning "-39"]
+  
+    and equal_box : 'c. ('c -> 'c -> bool) -> 'c box -> 'c box -> bool =
+     fun poly_c ->
+      fun a -> fun b -> match (a, b) with Box a0, Box b0 -> poly_c a0 b0
+    [@@ocaml.warning "-39"]
+  
+    let _ = equal
+    and _ = equal_box
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+In a group that needs 'a., every function with type parameters gets it, also
+equal_other, which the group does not use at int.
+
+  $ cat > input.ml <<'EOF'
+  > type 'a box = Box of 'a
+  > and 'b other = Other of 'b
+  > and t = Numbers of int box | Words of string box [@@deriving eq]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  $ ocamlformat --enable-outside-detected-project --impl output.ml
+  type 'a box = Box of 'a
+  and 'b other = Other of 'b
+  and t = Numbers of int box | Words of string box [@@deriving eq]
+  
+  include struct
+    let _ = fun (_ : 'a box) -> ()
+    let _ = fun (_ : 'b other) -> ()
+    let _ = fun (_ : t) -> ()
+  
+    let rec equal_box : 'a. ('a -> 'a -> bool) -> 'a box -> 'a box -> bool =
+     fun poly_a ->
+      fun a -> fun b -> match (a, b) with Box a0, Box b0 -> poly_a a0 b0
+    [@@ocaml.warning "-39"]
+  
+    and equal_other : 'b. ('b -> 'b -> bool) -> 'b other -> 'b other -> bool =
+     fun poly_b ->
+      fun a -> fun b -> match (a, b) with Other a0, Other b0 -> poly_b a0 b0
+    [@@ocaml.warning "-39"]
+  
+    and equal : t -> t -> bool =
+     fun a ->
+      fun b ->
+       match (a, b) with
+       | Numbers a0, Numbers b0 -> (equal_box (fun (a : int) b -> a = b)) a0 b0
+       | Words a0, Words b0 -> (equal_box (fun (a : string) b -> a = b)) a0 b0
+       | Numbers _0, _ -> false
+       | Words _0, _ -> false
+    [@@ocaml.warning "-39"]
+  
+    let _ = equal_box
+    and _ = equal_other
+    and _ = equal
   end [@@ocaml.doc "@inline"] [@@merlin.hide]

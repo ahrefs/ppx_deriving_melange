@@ -624,7 +624,7 @@ let string_show_of_type ~with_path ~path type_decl =
      with Formatter_required -> None)
   | [], _other_kind, _type_manifest -> None
 
-let str_of_type ~deriver ~with_path ~path
+let str_of_type ~deriver ~is_polymorphic_group ~with_path ~path
   ({
      ptype_name = _type_name;
      ptype_params;
@@ -663,15 +663,14 @@ let str_of_type ~deriver ~with_path ~path
     | Some string_show_exp -> string_show_exp
     | None -> with_type_parameters [%expr fun x -> Stdlib.Format.asprintf "%a" [%e applied_pp] x]
   in
+  let pp_type = pp_type_of_decl type_decl |> make_type_polymorphic ~deriver ~is_polymorphic_group type_decl in
+  let show_type = show_type_of_decl type_decl |> make_type_polymorphic ~deriver ~is_polymorphic_group type_decl in
   [
     Vb.mk
       ~attrs:[ warning_attribute "-39" ]
-      (Pat.constraint_ (pvar (pp_name type_decl)) (pp_type_of_decl type_decl))
+      (Pat.constraint_ (pvar (pp_name type_decl)) pp_type)
       (with_type_parameters pp_exp);
-    Vb.mk
-      ~attrs:[ warning_attribute "-39" ]
-      (Pat.constraint_ (pvar (show_name type_decl)) (show_type_of_decl type_decl))
-      show_exp;
+    Vb.mk ~attrs:[ warning_attribute "-39" ] (Pat.constraint_ (pvar (show_name type_decl)) show_type) show_exp;
   ]
 
 let sig_of_type type_decl =
@@ -688,6 +687,9 @@ let deriver_args () = Deriving.Args.(empty +> arg "with_path" (Ast_pattern.ebool
 let str_type_decl ~deriver =
   Deriving.Generator.V2.make (deriver_args ()) (fun ~ctxt (rec_flag, type_decls) with_path ->
     reject_nonrec_type_declarations ~deriver ~ctxt rec_flag;
+    let is_polymorphic_group =
+      lazy (is_polymorphic_annotation_needed ~is_use_ignored:(fun _use_type -> false) type_decls)
+    in
     let with_path =
       match with_path with
       | None -> true
@@ -695,7 +697,10 @@ let str_type_decl ~deriver =
     in
     let path = module_path_of_context ctxt in
     point_generated_code_at (Expansion_context.Deriver.derived_item_loc ctxt) @@ fun loc ->
-    [ pstr_value ~loc Recursive (List.concat (List.map (str_of_type ~deriver ~with_path ~path) type_decls)) ])
+    [
+      pstr_value ~loc Recursive
+        (List.concat (List.map (str_of_type ~deriver ~is_polymorphic_group ~with_path ~path) type_decls));
+    ])
 
 let sig_type_decl =
   Deriving.Generator.V2.make (deriver_args ()) (fun ~ctxt:_expansion_context (_rec_flag, type_decls) _with_path ->

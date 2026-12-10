@@ -443,6 +443,29 @@ module Module_signature = struct
   let run ~assert_bool_equal = assert_bool_equal (M.map succ (M.Wrap 4) = M.Wrap 5) true
 end
 
+module Constrained_parameter = struct
+  type 'a constrained = Value of 'a constraint 'a = int [@@deriving map]
+
+  let run ~assert_bool_equal = assert_bool_equal (map_constrained succ (Value 1) = Value 2) true
+end
+
+module Gadt_return_type = struct
+  type 'a gadt = Int : int -> int gadt [@@deriving map]
+
+  let run ~assert_bool_equal = assert_bool_equal (map_gadt succ (Int 1) = Int 1) true
+end
+
+module Gadt_syntax_other_variable_name = struct
+  type 'a t =
+    | Empty : 'b t
+    | Nothing : _ t
+    | Leaf : 'a -> 'a t
+    | Node : ('a * 'a) t -> 'a t
+  [@@deriving map]
+
+  let run ~assert_bool_equal = assert_bool_equal (map succ (Node (Leaf (1, 2))) = Node (Leaf (2, 3))) true
+end
+
 let all : Test_case.t list =
   [
     { name = "parameterized_variant"; run = Parameterized_variant.run };
@@ -478,4 +501,7 @@ let all : Test_case.t list =
     { name = "recursive_polymorphic_variant"; run = Recursive_polymorphic_variant.run };
     { name = "status_naming"; run = Status_naming.run };
     { name = "module_signature"; run = Module_signature.run };
+    { name = "constrained_parameter"; run = Constrained_parameter.run };
+    { name = "gadt_return_type"; run = Gadt_return_type.run };
+    { name = "gadt_syntax_other_variable_name"; run = Gadt_syntax_other_variable_name.run };
   ]

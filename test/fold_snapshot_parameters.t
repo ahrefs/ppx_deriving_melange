@@ -193,3 +193,36 @@ Snapshot generated signatures.
     val fold_status : 'a -> status -> 'a
   end
   [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+A group with a constraint or a GADT gets no annotation, as in native: 'a. fails
+there.
+
+  $ cat > input.ml <<'EOF'
+  > type 'a constrained = Value of 'a constraint 'a = int [@@deriving fold]
+  > type 'a gadt = Int : int -> int gadt [@@deriving fold]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  $ ocamlformat --enable-outside-detected-project --impl output.ml
+  type 'a constrained = Value of 'a constraint 'a = int [@@deriving fold]
+  
+  include struct
+    let _ = fun (_ : 'a constrained) -> ()
+  
+    let rec fold_constrained poly_a =
+     fun acc -> fun x -> match x with Value a0 -> poly_a acc a0
+    [@@ocaml.warning "-39"]
+  
+    let _ = fold_constrained
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]
+  
+  type 'a gadt = Int : int -> int gadt [@@deriving fold]
+  
+  include struct
+    let _ = fun (_ : 'a gadt) -> ()
+  
+    let rec fold_gadt poly_a =
+     fun acc -> fun x -> match x with Int a0 -> (fun acc _ -> acc) acc a0
+    [@@ocaml.warning "-39"]
+  
+    let _ = fold_gadt
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]

@@ -140,8 +140,8 @@ right-hand side.
      fun a b -> (compare_poly_abs (fun (a : float) b -> Stdlib.compare a b)) a b
     [@@ocaml.warning "-39"]
   
-    and compare_poly_abs : ('a -> 'a -> int) -> 'a poly_abs -> 'a poly_abs -> int
-        =
+    and compare_poly_abs :
+        'a. ('a -> 'a -> int) -> 'a poly_abs -> 'a poly_abs -> int =
      fun poly_a -> fun a b -> poly_a a b
     [@@ocaml.warning "-39"]
   
@@ -172,4 +172,41 @@ right-hand side.
   
     let _ = compare_a
     and _ = compare_b
+  end [@@ocaml.doc "@inline"] [@@merlin.hide]
+
+A group that uses one type at two type arguments: compare_box gets its own 'a.
+
+  $ cat > input.ml <<'EOF'
+  > type 'a box = Box of 'a
+  > and t = Numbers of int box | Words of string box [@@deriving ord]
+  > EOF
+  $ ./ppx_deriving_melange_standalone.exe -impl input.ml -o output.ml
+  $ ocamlformat --enable-outside-detected-project --impl output.ml
+  type 'a box = Box of 'a
+  and t = Numbers of int box | Words of string box [@@deriving ord]
+  
+  include struct
+    let _ = fun (_ : 'a box) -> ()
+    let _ = fun (_ : t) -> ()
+  
+    let rec compare_box : 'a. ('a -> 'a -> int) -> 'a box -> 'a box -> int =
+     fun poly_a ->
+      fun a -> fun b -> match (a, b) with Box a0, Box b0 -> poly_a a0 b0
+    [@@ocaml.warning "-39"]
+  
+    and compare : t -> t -> int =
+     fun a ->
+      fun b ->
+       let to_int value = match value with Numbers _ -> 0 | Words _ -> 1 in
+       match (a, b) with
+       | Numbers a0, Numbers b0 ->
+           (compare_box (fun (a : int) b -> Stdlib.compare a b)) a0 b0
+       | Words a0, Words b0 ->
+           (compare_box (fun (a : string) b -> Stdlib.compare a b)) a0 b0
+       | Numbers _0, _ -> Stdlib.compare (to_int a) (to_int b)
+       | Words _0, _ -> Stdlib.compare (to_int a) (to_int b)
+    [@@ocaml.warning "-39"]
+  
+    let _ = compare_box
+    and _ = compare
   end [@@ocaml.doc "@inline"] [@@merlin.hide]

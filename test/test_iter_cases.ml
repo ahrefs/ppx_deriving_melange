@@ -289,6 +289,76 @@ module Fragile_match_regression = struct
     assert_bool_equal (List.rev !collected = [ 1; 2; 3 ]) true
 end
 
+module Two_type_arguments = struct
+  type 'a box = Box of 'a
+
+  and 'b t =
+    | Plain of 'b box
+    | Listed of 'b list box
+  [@@deriving iter]
+
+  let run ~assert_bool_equal =
+    let visited = ref [] in
+    let visit value = visited := value :: !visited in
+    iter visit (Plain (Box 1));
+    iter visit (Listed (Box [ 2; 3 ]));
+    assert_bool_equal (List.equal Int.equal (List.rev !visited) [ 1; 2; 3 ]) true
+end
+
+module Nested_type_argument = struct
+  type 'a nested =
+    | Leaf of 'a
+    | Node of ('a * 'a) nested
+  [@@deriving iter]
+
+  let run ~assert_bool_equal =
+    let visited = ref [] in
+    iter_nested (fun value -> visited := value :: !visited) (Node (Leaf (1, 2)));
+    assert_bool_equal (List.equal Int.equal (List.rev !visited) [ 1; 2 ]) true
+end
+
+module Constrained_parameter = struct
+  type 'a constrained = Value of 'a constraint 'a = int
+  and t = Wrapped of int constrained [@@deriving iter]
+
+  let run ~assert_bool_equal =
+    let visited = ref [] in
+    iter_constrained (fun value -> visited := value :: !visited) (Value 1);
+    assert_bool_equal (List.equal Int.equal !visited [ 1 ]) true
+end
+
+module Parameters_tied_through_other_type = struct
+  type ('a, 'b) t =
+    | Left of 'a box
+    | Right of 'b box
+
+  and 'c box = Box of 'c [@@deriving iter]
+
+  let run ~assert_bool_equal =
+    let visited = ref [] in
+    let visit_int value = visited := string_of_int value :: !visited in
+    let visit_string value = visited := value :: !visited in
+    iter visit_int visit_string (Left (Box 1));
+    iter visit_int visit_string (Right (Box "a"));
+    assert_bool_equal (List.equal String.equal (List.rev !visited) [ "1"; "a" ]) true
+end
+
+module Mixed_type_arguments = struct
+  type ('a, 'b) pair = Pair of 'a * 'b
+
+  and 'a t =
+    | Numbers of ('a, int) pair
+    | Words of ('a, string) pair
+  [@@deriving iter]
+
+  let run ~assert_bool_equal =
+    let visited = ref [] in
+    let visit value = visited := value :: !visited in
+    iter visit (Numbers (Pair ("a", 1)));
+    iter visit (Words (Pair ("b", "c")));
+    assert_bool_equal (List.equal String.equal (List.rev !visited) [ "a"; "b" ]) true
+end
+
 let all : Test_case.t list =
   [
     { name = "parameterized_variant"; run = Parameterized_variant.run };
@@ -310,4 +380,9 @@ let all : Test_case.t list =
     { name = "recursive_group_alias"; run = Recursive_group_alias.run };
     { name = "monomorphic_group_alias"; run = Monomorphic_group_alias.run };
     { name = "fragile_match_regression"; run = Fragile_match_regression.run };
+    { name = "two_type_arguments"; run = Two_type_arguments.run };
+    { name = "nested_type_argument"; run = Nested_type_argument.run };
+    { name = "constrained_parameter"; run = Constrained_parameter.run };
+    { name = "parameters_tied_through_other_type"; run = Parameters_tied_through_other_type.run };
+    { name = "mixed_type_arguments"; run = Mixed_type_arguments.run };
   ]

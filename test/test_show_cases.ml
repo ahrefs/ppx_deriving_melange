@@ -422,6 +422,38 @@ module Expression_extension = struct
     assert_bool_equal ([%show: [ `A [@printer fun fmt () -> Format.pp_print_string fmt "a"] ]] `A = "a") true
 end
 
+module Two_type_arguments = struct
+  type 'a box = Box of 'a
+
+  and t =
+    | Numbers of int box
+    | Words of string box
+  [@@deriving show { with_path = false }]
+
+  let run ~assert_bool_equal =
+    assert_bool_equal (String.equal (show (Numbers (Box 1))) "(Numbers (Box 1))") true;
+    assert_bool_equal (String.equal (show (Words (Box "a"))) "(Words (Box \"a\"))") true
+end
+
+module Nested_type_argument = struct
+  type 'a nested =
+    | Leaf of 'a
+    | Node of ('a * 'a) nested
+  [@@deriving show { with_path = false }]
+
+  let print_int_value fmt (x : int) = Stdlib.Format.fprintf fmt "%d" x
+
+  let run ~assert_bool_equal =
+    assert_bool_equal (String.equal (show_nested print_int_value (Node (Leaf (1, 2)))) "(Node (Leaf (1, 2)))") true
+end
+
+module Constrained_parameter = struct
+  type 'a constrained = Value of 'a constraint 'a = int
+  and t = Wrapped of int constrained [@@deriving show { with_path = false }]
+
+  let run ~assert_bool_equal = assert_bool_equal (String.equal (show (Wrapped (Value 1))) "(Wrapped (Value 1))") true
+end
+
 let all : Test_case.t list =
   [
     { name = "variant_printing"; run = Variant_printing.run };
@@ -455,4 +487,7 @@ let all : Test_case.t list =
     { name = "long_value_single_line"; run = Long_value_single_line.run };
     { name = "module_signature"; run = Module_signature.run };
     { name = "expression_extension"; run = Expression_extension.run };
+    { name = "two_type_arguments"; run = Two_type_arguments.run };
+    { name = "nested_type_argument"; run = Nested_type_argument.run };
+    { name = "constrained_parameter"; run = Constrained_parameter.run };
   ]

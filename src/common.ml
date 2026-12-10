@@ -65,6 +65,167 @@ let type_parameter_name ~deriver typ =
   | Ptyp_extension _extension -> raise_unsupported ()
   | Ptyp_open (_open_declaration, _opened_type) -> raise_unsupported ()
 
+let get_type_parameter_names ~deriver type_decl =
+  List.map
+    (fun (type_param, _variance_and_injectivity) -> type_parameter_name ~deriver type_param)
+    type_decl.ptype_params
+
+(* The types a declaration is built from: constructor arguments, record fields and the manifest. *)
+let get_payload_types type_decl =
+  let get_field_types fields = List.map (fun field_decl -> field_decl.pld_type) fields in
+  let get_constructor_types constructor =
+    match constructor.pcd_args with
+    | Pcstr_tuple payload_types -> payload_types
+    | Pcstr_record record_fields -> get_field_types record_fields
+  in
+  let kind_types =
+    match type_decl.ptype_kind with
+    | Ptype_variant constructors -> List.concat_map get_constructor_types constructors
+    | Ptype_record record_fields -> get_field_types record_fields
+    | Ptype_abstract -> []
+    | Ptype_open -> []
+  in
+  match type_decl.ptype_manifest with
+  | None -> kind_types
+  | Some manifest_type -> manifest_type :: kind_types
+
+type group_use = {
+  use_type : core_type;
+  used_type_decl : type_declaration;
+  type_args : core_type list;
+}
+
+(* Where the group's types use each other, e.g. [int box] inside [and t = A of int box]. Attributes are skipped. *)
+let collect_group_uses type_decls =
+  let find_type_decl name = List.find_opt (fun type_decl -> String.equal type_decl.ptype_name.txt name) type_decls in
+  let collector =
+    object
+      inherit [group_use list] Ast_traverse.fold as super
+      method! attributes _attributes uses = uses
+
+      method! core_type typ uses =
+        let uses = super#core_type typ uses in
+        match typ.ptyp_desc with
+        | Ptyp_constr ({ txt = Lident name; _ }, type_args) ->
+          (match find_type_decl name with
+          | None -> uses
+          | Some used_type_decl -> { use_type = typ; used_type_decl; type_args } :: uses)
+        | _other_type -> uses
+    end
+  in
+  type_decls |> List.concat_map get_payload_types |> List.concat_map (fun typ -> collector#core_type typ [])
+
+let rec find_class_name parent_names name =
+  match Hashtbl.find_opt parent_names name with
+  | None -> name
+  | Some parent_name -> find_class_name parent_names parent_name
+
+let join_classes parent_names left_name right_name =
+  let left_class_name = find_class_name parent_names left_name in
+  let right_class_name = find_class_name parent_names right_name in
+  match String.equal left_class_name right_class_name with
+  | true -> ()
+  | false -> Hashtbl.replace parent_names left_class_name right_class_name
+
+let get_variable_name typ =
+  match typ.ptyp_desc with
+  | Ptyp_var name -> Some name
+  | _other_type -> None
+
+(* The parameters that are type variables, e.g. [["a"]] for [('a, _) t]. Unlike [get_type_parameter_names], it never fails. *)
+let get_type_variable_names type_decl =
+  type_decl.ptype_params
+  |> List.filter_map (fun (type_param, _variance_and_injectivity) -> get_variable_name type_param)
+
+let has_repeated_names names = names |> List.sort_uniq String.compare |> List.length < List.length names
+
+(* Whether a constructor returns the type at something else than distinct variables, e.g. [I : int -> int t]. *)
+let has_specialized_return_type type_decl =
+  let is_type_variable type_arg =
+    match type_arg.ptyp_desc with
+    | Ptyp_var _name -> true
+    | Ptyp_any -> true
+    | _other_type -> false
+  in
+  let is_specialized_return_type return_type =
+    match return_type.ptyp_desc with
+    | Ptyp_constr ({ txt = Lident _type_name; _ }, type_args) ->
+      (match List.for_all is_type_variable type_args with
+      | false -> true
+      | true -> type_args |> List.filter_map get_variable_name |> has_repeated_names)
+    | _other_type -> true
+  in
+  match type_decl.ptype_kind with
+  | Ptype_variant constructors ->
+    List.exists
+      (fun constructor -> Option.fold ~none:false ~some:is_specialized_return_type constructor.pcd_res)
+      constructors
+  | Ptype_record _record_fields -> false
+  | Ptype_abstract -> false
+  | Ptype_open -> false
+
+(* Whether the type ties its own parameters, e.g. [constraint 'a = int] or [I : int -> int t]. *)
+let has_restricted_parameters type_decl =
+  match type_decl.ptype_cstrs with
+  | _first_type_constraint :: _remaining_type_constraints -> true
+  | [] -> has_specialized_return_type type_decl
+
+(* Whether ['a.] would fail in the group, because one of its types ties its own parameters. *)
+let has_type_with_restricted_parameters type_decls = List.exists has_restricted_parameters type_decls
+
+(* Whether plain ['a] types, shared by the whole group, would tie a parameter to a fixed type or to another parameter. *)
+let is_polymorphic_group_needed ~is_use_ignored type_decls =
+  let uses =
+    collect_group_uses type_decls |> List.filter (fun group_use -> group_use.use_type |> is_use_ignored |> not)
+  in
+  let is_fixed_argument type_arg =
+    match type_arg.ptyp_desc with
+    | Ptyp_var _name -> false
+    | _other_type -> true
+  in
+  match List.exists (fun group_use -> List.exists is_fixed_argument group_use.type_args) uses with
+  | true -> true
+  | false ->
+    let parent_names = Hashtbl.create 16 in
+    let join_use_classes { used_type_decl; type_args; _ } =
+      let parameter_names = get_type_variable_names used_type_decl in
+      match List.compare_lengths parameter_names type_args = 0 with
+      | false -> ()
+      | true ->
+        List.iter2
+          (fun parameter_name type_arg ->
+            match type_arg.ptyp_desc with
+            | Ptyp_var name -> join_classes parent_names parameter_name name
+            | _other_type -> ())
+          parameter_names type_args
+    in
+    List.iter join_use_classes uses;
+    let has_tied_parameters type_decl =
+      get_type_variable_names type_decl |> List.map (find_class_name parent_names) |> has_repeated_names
+    in
+    List.exists has_tied_parameters type_decls
+
+(* Whether the group's functions get ['a.]: where plain ['a] would fail, never where ['a.] fails. *)
+let is_polymorphic_annotation_needed ~is_use_ignored type_decls =
+  match has_type_with_restricted_parameters type_decls with
+  | true -> false
+  | false -> is_polymorphic_group_needed ~is_use_ignored type_decls
+
+(* Adds ['a.] when the group needs it, e.g. ['a. 'a box -> 'a box -> bool] when the group uses [int box]. *)
+let make_type_polymorphic ~deriver ~is_polymorphic_group type_decl typ =
+  match get_type_parameter_names ~deriver type_decl with
+  | [] -> typ
+  | parameter_names ->
+  match Lazy.force is_polymorphic_group with
+  | false -> typ
+  | true -> typ |> Typ.poly (parameter_names |> List.map (fun name -> mkloc name type_decl.ptype_loc))
+
+(* The function name with its type, or the name alone in a group where ['a.] fails, as in native. *)
+let build_function_pattern ~has_restricted_type function_name function_type =
+  match Lazy.force has_restricted_type with
+  | true -> pvar function_name
+  | false -> Pat.constraint_ (pvar function_name) function_type
+
 let reject_nonrec_type_declarations ~deriver ~ctxt rec_flag =
   match rec_flag with
   | Recursive -> ()

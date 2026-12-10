@@ -22,6 +22,14 @@
 - type errors in generated code point at the field, constructor or type that
   caused them. A wrong `[@equal]` on a record field used to report
   `File "_none_", line 1`, now it reports the line of that field
+- support a type used at another type argument in its own recursive group in
+  the `eq`, `ord`, `show` and `iter` derivers. For example
+  `type 'a nested = Leaf of 'a | Node of ('a * 'a) nested` used to fail to
+  compile, and so did `type 'a box = Box of 'a and t = A of int box | B of
+  string box` with `eq`, `ord` and `show`
+- support types with a `constraint` and GADTs such as
+  `type 'a t = I : int -> int t` in the `map` and `fold` derivers, as native
+  `ppx_deriving` does. They used to fail to compile
 
 # 0.2.0
 
